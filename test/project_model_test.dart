@@ -1,61 +1,78 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:reel_studio/features/editor/domain/clip.dart';
+import 'package:reel_studio/features/editor/domain/audio_clip.dart';
+import 'package:reel_studio/features/editor/domain/media_clip.dart';
 import 'package:reel_studio/features/editor/domain/project.dart';
+import 'package:reel_studio/features/editor/domain/text_clip.dart';
 
 void main() {
   XFile file(String path) => XFile(path, name: path.split('/').last);
 
-  test('clip defaults end to the source length', () {
-    final clip = Clip(file: file('/tmp/a.mp4'), length: 8);
-    expect(clip.start, 0);
-    expect(clip.end, 8);
-    expect(clip.outputDuration, 8);
-  });
-
-  test('output duration accounts for speed', () {
-    final clip = Clip(file: file('/tmp/a.mp4'), length: 8, start: 1, end: 5)
-      ..speed = 2;
-    expect(clip.outputDuration, 2);
-  });
-
-  test('export payload reuses file indexes after a split', () {
+  test('versioned project json roundtrips clips and captions', () {
     final source = file('/tmp/a.mp4');
+    final music = file('/tmp/m.mp3');
     final project = Project(
-      ratio: '9:16',
-      clips: [
-        Clip(file: source, length: 10, start: 0, end: 4),
-        Clip(file: source, length: 10, start: 4, end: 10)..caption = 'Hello',
+      ratio: '1:1',
+      resolution: '1080p',
+      video: [
+        MediaClip(
+          file: source,
+          kind: MediaKind.video,
+          sourceLength: 8,
+          duration: 4,
+        )..transition = TransitionType.crossfade,
+      ],
+      text: [TextClip(text: 'سلام', duration: 2)],
+      music: [
+        AudioClip(
+          file: music,
+          role: AudioRole.music,
+          sourceLength: 10,
+          duration: 4,
+          loop: true,
+          duckUnderVoice: true,
+        ),
       ],
     );
 
-    final payload = project.toExportPayload();
-    expect(payload.files, hasLength(1));
-    expect(payload.project['ratio'], '9:16');
-    final clips = payload.project['clips'] as List;
-    expect(clips[0]['file'], 0);
-    expect(clips[1]['file'], 0);
-    expect(clips[1]['caption'], 'Hello');
-    expect(clips[0]['end'], 4);
-    expect(clips[1]['start'], 4);
+    final json = project.toJson();
+    expect(json['version'], 1);
+    expect(json['resolution'], '1080p');
+    final restored = Project.fromJson(json, files: project.collectFiles());
+    expect(restored.video, hasLength(1));
+    expect(restored.video.first.transition, TransitionType.crossfade);
+    expect(restored.text.first.text, 'سلام');
+    expect(restored.music.first.loop, isTrue);
+    expect(restored.duration, 4);
   });
 
-  test('export payload assigns a new index for a second source', () {
+  test('packVideoTrack lays clips end to end', () {
     final project = Project(
-      clips: [
-        Clip(file: file('/tmp/a.mp4'), length: 3),
-        Clip(file: file('/tmp/b.mp4'), length: 5),
+      video: [
+        MediaClip(
+          file: file('/tmp/a.mp4'),
+          kind: MediaKind.video,
+          sourceLength: 3,
+          duration: 3,
+          timelineStart: 9,
+        ),
+        MediaClip(
+          file: file('/tmp/b.mp4'),
+          kind: MediaKind.video,
+          sourceLength: 2,
+          duration: 2,
+          timelineStart: 1,
+        ),
       ],
     );
-    final payload = project.toExportPayload();
-    expect(payload.files.map((item) => item.path), ['/tmp/a.mp4', '/tmp/b.mp4']);
-    final clips = payload.project['clips'] as List;
-    expect(clips[0]['file'], 0);
-    expect(clips[1]['file'], 1);
+    project.packVideoTrack();
+    expect(project.video[0].timelineStart, 0);
+    expect(project.video[1].timelineStart, 2);
+    expect(project.duration, 5);
   });
 
-  test('unknown ratio falls back to 9:16', () {
-    final project = Project(ratio: '2:1');
-    expect(project.aspectRatio, 9 / 16);
+  test('snap pulls to nearby cut points', () {
+    expect(Project.snap(1.05, [0, 1, 2], threshold: 0.12), 1);
+    expect(Project.snap(1.4, [0, 1, 2], threshold: 0.12), 1.4);
   });
 }

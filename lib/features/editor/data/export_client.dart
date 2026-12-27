@@ -1,8 +1,28 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import '../domain/project.dart';
+
+class ExportJob {
+  const ExportJob({
+    required this.id,
+    required this.status,
+    required this.progress,
+    this.url,
+    this.error,
+  });
+
+  final String id;
+  final String status;
+  final double progress;
+  final String? url;
+  final String? error;
+
+  bool get isDone => status == 'done';
+  bool get isFailed => status == 'failed' || status == 'cancelled';
+}
 
 class ExportClient {
   ExportClient({required this.apiBase, http.Client? client})
@@ -11,9 +31,9 @@ class ExportClient {
   final String apiBase;
   final http.Client _client;
 
-  Future<Uri> render(Project project) async {
+  Future<ExportJob> start(Project project) async {
     final payload = project.toExportPayload();
-    final request = http.MultipartRequest('POST', Uri.parse('$apiBase/render'));
+    final request = http.MultipartRequest('POST', Uri.parse('$apiBase/jobs'));
     request.fields['project'] = jsonEncode(payload.project);
     for (final file in payload.files) {
       request.files.add(
@@ -28,7 +48,41 @@ class ExportClient {
     if (response.statusCode != 200) {
       throw Exception(response.body);
     }
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    return Uri.parse('$apiBase${body['url']}');
+    return _jobFrom(jsonDecode(response.body) as Map<String, dynamic>);
   }
+
+  Future<ExportJob> status(String id) async {
+    final response = await _client.get(Uri.parse('$apiBase/jobs/$id'));
+    if (response.statusCode != 200) {
+      throw Exception(response.body);
+    }
+    return _jobFrom(jsonDecode(response.body) as Map<String, dynamic>);
+  }
+
+  Future<void> cancel(String id) async {
+    await _client.post(Uri.parse('$apiBase/jobs/$id/cancel'));
+  }
+
+  Future<ExportJob> waitFor(
+    String id, {
+    required void Function(ExportJob job) onProgress,
+    Duration interval = const Duration(milliseconds: 400),
+  }) async {
+    while (true) {
+      final job = await status(id);
+      onProgress(job);
+      if (job.isDone || job.isFailed) return job;
+      await Future<void>.delayed(interval);
+    }
+  }
+
+  Uri videoUrl(String path) => Uri.parse('$apiBase$path');
+
+  ExportJob _jobFrom(Map<String, dynamic> json) => ExportJob(
+        id: json['id'] as String,
+        status: json['status'] as String,
+        progress: (json['progress'] as num?)?.toDouble() ?? 0,
+        url: json['url'] as String?,
+        error: json['error'] as String?,
+      );
 }

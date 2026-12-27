@@ -1,79 +1,115 @@
 from __future__ import annotations
 
 import os
-import textwrap
 from pathlib import Path
 
-from .models import SIZES, Clip
+from .models import MediaClip, output_size
 
 FONT_CANDIDATES = (
     os.environ.get("FONT_FILE"),
+    str(Path(__file__).resolve().parents[1] / "fonts" / "NotoSans-Regular.ttf"),
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/System/Library/Fonts/Supplemental/Arial.ttf",
     "/Library/Fonts/Arial.ttf",
 )
+URDU_FONT_CANDIDATES = (
+    os.environ.get("URDU_FONT_FILE"),
+    str(Path(__file__).resolve().parents[1] / "fonts" / "NotoNastaliqUrdu-Regular.ttf"),
+)
 
 
 def even(value: float) -> int:
-    return int(value / 2) * 2
+    return max(2, int(value / 2) * 2)
 
 
-def find_font() -> str | None:
-    for candidate in FONT_CANDIDATES:
+def find_font(candidates: tuple[str | None, ...] = FONT_CANDIDATES) -> str | None:
+    for candidate in candidates:
         if candidate and Path(candidate).is_file():
             return candidate
     return None
 
 
-def wrap_caption(caption: str, width: int) -> str:
-    limit = 24 if width == 720 else 44
-    return "\n".join(textwrap.wrap(caption, limit))
-
-
-def clip_filter(
-    clip: Clip,
-    width: int,
-    height: int,
-    caption_file: Path | None = None,
-    font_file: str | None = None,
-) -> str:
+def clip_filter(clip: MediaClip, width: int, height: int) -> str:
+    parts: list[str] = []
+    if clip.kind == "video":
+        parts.append(f"setpts=PTS/{clip.speed}")
+    if clip.flipH:
+        parts.append("hflip")
+    if clip.flipV:
+        parts.append("vflip")
+    if clip.rotate == 90:
+        parts.append("transpose=1")
+    elif clip.rotate == 180:
+        parts.append("transpose=1,transpose=1")
+    elif clip.rotate == 270:
+        parts.append("transpose=2")
     scale_w = even(width * clip.zoom)
     scale_h = even(height * clip.zoom)
-    vf = (
-        f"setpts=PTS/{clip.speed},"
-        f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height}:(iw-{width})*{clip.x}:(ih-{height})*{clip.y},"
-        "setsar=1,fps=30"
-    )
-    if caption_file is not None and clip.caption.strip():
-        font = f":fontfile={font_file}" if font_file else ""
-        vf += (
-            f",drawtext=textfile={caption_file}:expansion=none{font}:"
-            "fontsize=48:fontcolor=white:borderw=4:"
-            "x=(w-text_w)/2:y=h*0.78-text_h/2"
-        )
-    return vf
+    parts += [
+        f"scale={scale_w}:{scale_h}:force_original_aspect_ratio=increase",
+        f"crop={width}:{height}:(iw-{width})*{clip.x}:(ih-{height})*{clip.y}",
+        "setsar=1",
+        "fps=30",
+        "format=yuv420p",
+    ]
+    return ",".join(parts)
 
 
-def clip_command(
-    clip: Clip,
+def image_command(
+    clip: MediaClip, source: Path, output: Path, width: int, height: int
+) -> list[str]:
+    return [
+        "ffmpeg",
+        "-y",
+        "-loop",
+        "1",
+        "-t",
+        f"{clip.duration:.3f}",
+        "-i",
+        str(source),
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo",
+        "-vf",
+        clip_filter(clip, width, height),
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a",
+        "-shortest",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        str(output),
+    ]
+
+
+def video_command(
+    clip: MediaClip,
     source: Path,
     output: Path,
     *,
     width: int,
     height: int,
     silent: bool,
-    caption_file: Path | None = None,
-    font_file: str | None = None,
 ) -> list[str]:
-    vf = clip_filter(clip, width, height, caption_file, font_file)
     cmd = [
         "ffmpeg",
         "-y",
         "-ss",
-        str(clip.start),
+        f"{clip.sourceStart:.3f}",
         "-t",
-        str(clip.end - clip.start),
+        f"{clip.duration * clip.speed:.3f}",
         "-i",
         str(source),
     ]
@@ -89,18 +125,14 @@ def clip_command(
             "1:a",
             "-shortest",
         ]
+        audio_filter = None
     else:
-        cmd += [
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0",
-            "-af",
-            f"atempo={clip.speed}",
-        ]
+        cmd += ["-map", "0:v:0", "-map", "0:a:0"]
+        filters = [f"atempo={clip.speed}", f"volume={clip.volume}"]
+        audio_filter = ",".join(filters)
     cmd += [
         "-vf",
-        vf,
+        clip_filter(clip, width, height),
         "-c:v",
         "libx264",
         "-preset",
@@ -113,9 +145,52 @@ def clip_command(
         "48000",
         "-ac",
         "2",
+    ]
+    if audio_filter:
+        cmd += ["-af", audio_filter]
+    cmd.append(str(output))
+    return cmd
+
+
+def xfade_command(
+    left: Path,
+    right: Path,
+    output: Path,
+    *,
+    transition: str,
+    offset: float,
+    duration: float = 0.4,
+) -> list[str]:
+    kind = {
+        "fade": "fade",
+        "crossfade": "fade",
+        "slide": "slideleft",
+        "cut": "fade",
+    }[transition]
+    return [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(left),
+        "-i",
+        str(right),
+        "-filter_complex",
+        f"[0:v][1:v]xfade=transition={kind}:duration={duration}:offset={offset:.3f}[v];"
+        f"[0:a][1:a]acrossfade=d={duration}[a]",
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
         str(output),
     ]
-    return cmd
 
 
 def concat_list(parts: list[Path]) -> str:
@@ -153,5 +228,5 @@ def probe_audio_command(source: Path) -> list[str]:
     ]
 
 
-def output_size(ratio: str) -> tuple[int, int]:
-    return SIZES[ratio]
+def size_for(ratio: str, resolution: str) -> tuple[int, int]:
+    return output_size(ratio, resolution)

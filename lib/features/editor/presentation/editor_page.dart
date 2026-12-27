@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,8 +12,12 @@ import '../../../app.dart';
 import '../../../core/config.dart';
 import '../data/export_client.dart';
 import '../data/video_source.dart';
-import '../domain/clip.dart';
+import '../domain/audio_clip.dart';
+import '../domain/caption_style.dart';
+import '../domain/history.dart';
+import '../domain/media_clip.dart';
 import '../domain/project.dart';
+import '../domain/text_clip.dart';
 
 class EditorPage extends ConsumerStatefulWidget {
   const EditorPage({super.key});
@@ -19,32 +27,64 @@ class EditorPage extends ConsumerStatefulWidget {
 }
 
 class _EditorPageState extends ConsumerState<EditorPage> {
-  final project = Project();
+  Project project = Project();
+  final history = History();
+  final sessionFiles = <XFile>[];
   VideoPlayerController? player;
-  VoidCallback? _playerListener;
-  int sel = 0;
-  bool busy = false;
+  Uint8List? imageBytes;
+  String? selectedId;
+  String selectedTrack = 'video';
+  double playhead = 0;
+  double pixelsPerSecond = 48;
+  bool playing = false;
+  bool exporting = false;
+  double exportProgress = 0;
+  String? jobId;
+  String? exportError;
 
-  List<Clip> get clips => project.clips;
-  Clip? get clip => clips.isEmpty ? null : clips[sel];
+  MediaClip? get selectedVideo {
+    for (final clip in project.video) {
+      if (clip.id == selectedId) return clip;
+    }
+    return project.video.isEmpty ? null : project.video.first;
+  }
+
+  void remember(XFile file) {
+    if (sessionFiles.every((item) => item.path != file.path)) {
+      sessionFiles.add(file);
+    }
+  }
+
+  void checkpoint() => history.push(project);
 
   void toast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> add() async {
+  Future<void> addVideo() async {
     final file = await ImagePicker().pickVideo(source: ImageSource.gallery);
     if (file == null) return;
     final probe = openVideo(file);
     try {
       await probe.initialize();
-      final seconds = probe.value.duration.inMilliseconds / 1000;
-      if (seconds < 0.2) {
+      final length = probe.value.duration.inMilliseconds / 1000;
+      if (length < 0.2) {
         toast('This video is too short to edit.');
         return;
       }
-      clips.add(Clip(file: file, length: seconds));
-      await select(clips.length - 1);
+      checkpoint();
+      remember(file);
+      final clip = MediaClip(
+        file: file,
+        kind: MediaKind.video,
+        sourceLength: length,
+        duration: length,
+      );
+      project.video.add(clip);
+      project.packVideoTrack();
+      selectedId = clip.id;
+      selectedTrack = 'video';
+      await showPlayhead();
     } catch (_) {
       toast('This video format can’t be opened. Try MP4.');
     } finally {
@@ -52,290 +92,255 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     }
   }
 
-  Future<void> select(int index) async {
-    await _detachPlayer();
-    if (clips.isEmpty) {
-      sel = 0;
-      if (mounted) setState(() {});
-      return;
-    }
-    sel = index.clamp(0, clips.length - 1);
-    if (mounted) setState(() {});
-    final current = clips[sel];
-    final next = openVideo(current.file);
-    await next.initialize();
-    if (!mounted || clips.isEmpty || clips[sel] != current) {
-      await next.dispose();
-      return;
-    }
-    void listener() {
-      if (next.value.isPlaying &&
-          next.value.position.inMilliseconds >= current.end * 1000) {
-        seek(next, current.start);
-      }
-    }
+  Future<void> addImage() async {
+    final picked = await FilePicker.pickFile(type: FileType.image);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    final file = XFile.fromData(bytes, name: picked.name, mimeType: 'image/*');
+    checkpoint();
+    remember(file);
+    final clip = MediaClip(
+      file: file,
+      kind: MediaKind.image,
+      sourceLength: 3,
+      duration: 3,
+    );
+    project.video.add(clip);
+    project.packVideoTrack();
+    selectedId = clip.id;
+    selectedTrack = 'video';
+    await showPlayhead();
+  }
 
-    next.addListener(listener);
-    _playerListener = listener;
-    await seek(next, current.start);
-    if (!mounted) {
-      await next.dispose();
+  Future<void> addMusic() async {
+    final picked = await FilePicker.pickFile(type: FileType.audio);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    final file = XFile.fromData(bytes, name: picked.name, mimeType: 'audio/*');
+    checkpoint();
+    remember(file);
+    project.music.add(
+      AudioClip(
+        file: file,
+        role: AudioRole.music,
+        sourceLength: project.duration == 0 ? 8 : project.duration,
+        duration: project.duration == 0 ? 8 : project.duration,
+        loop: true,
+        fadeIn: 0.4,
+        fadeOut: 0.6,
+        duckUnderVoice: true,
+        volume: 0.35,
+      ),
+    );
+    setState(() {});
+  }
+
+  void addCaption() {
+    checkpoint();
+    final clip = TextClip(
+      text: 'Caption',
+      timelineStart: playhead,
+      duration: 2,
+    );
+    project.text.add(clip);
+    selectedId = clip.id;
+    selectedTrack = 'text';
+    setState(() {});
+  }
+
+  Future<void> showPlayhead() async {
+    final clip = clipAt(playhead);
+    await player?.dispose();
+    player = null;
+    imageBytes = null;
+    if (clip == null) {
+      setState(() {});
       return;
     }
+    if (clip.kind == MediaKind.image) {
+      imageBytes = await clip.file.readAsBytes();
+      setState(() {});
+      return;
+    }
+    final next = openVideo(clip.file);
+    await next.initialize();
+    final local = clip.sourceStart + (playhead - clip.timelineStart) * clip.speed;
+    await next.seekTo(Duration(milliseconds: (local * 1000).round()));
+    await next.setVolume(clip.volume.clamp(0, 1));
+    await next.setPlaybackSpeed(clip.speed);
+    if (playing) await next.play();
     setState(() => player = next);
   }
 
-  Future<void> _detachPlayer() async {
-    final old = player;
-    final listener = _playerListener;
-    player = null;
-    _playerListener = null;
-    if (old != null && listener != null) {
-      old.removeListener(listener);
+  MediaClip? clipAt(double time) {
+    for (final clip in project.video) {
+      if (time >= clip.timelineStart && time < clip.timelineStart + clip.duration) {
+        return clip;
+      }
     }
-    await old?.dispose();
+    return project.video.isEmpty ? null : project.video.last;
   }
 
-  Future<void> seek(VideoPlayerController controller, double seconds) =>
-      controller.seekTo(Duration(milliseconds: (seconds * 1000).round()));
-
   Future<void> togglePlay() async {
-    final currentPlayer = player;
-    final current = clip;
-    if (currentPlayer == null || current == null) return;
-    if (currentPlayer.value.isPlaying) {
-      await currentPlayer.pause();
+    playing = !playing;
+    if (playing) {
+      await player?.play();
+      tick();
     } else {
-      await currentPlayer.setVolume(current.mute ? 0 : 1);
-      await currentPlayer.setPlaybackSpeed(current.speed);
-      await seek(currentPlayer, current.start);
-      await currentPlayer.play();
+      await player?.pause();
     }
     setState(() {});
   }
 
+  Future<void> tick() async {
+    while (playing && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (!playing) break;
+      playhead += 0.08;
+      if (playhead >= project.duration) {
+        playhead = 0;
+        playing = false;
+      }
+      await showPlayhead();
+    }
+  }
+
   void split() {
-    final current = clip;
-    final currentPlayer = player;
-    if (current == null || currentPlayer == null) return;
-    final at = currentPlayer.value.position.inMilliseconds / 1000;
-    if (at <= current.start + .2 || at >= current.end - .2) {
-      toast('Play, then pause where you want to cut.');
+    final clip = clipAt(playhead);
+    if (clip == null) return;
+    final local = playhead - clip.timelineStart;
+    if (local < 0.2 || clip.duration - local < 0.2) {
+      toast('Move the playhead inside a clip to split.');
       return;
     }
-    final second = current.copy()
-      ..start = at
-      ..end = current.end
-      ..caption = '';
-    current.end = at;
-    clips.insert(sel + 1, second);
-    select(sel);
+    checkpoint();
+    final second = clip.duplicate()
+      ..timelineStart = playhead
+      ..duration = clip.duration - local
+      ..sourceStart = clip.kind == MediaKind.image
+          ? 0
+          : clip.sourceStart + local * clip.speed;
+    clip.duration = local;
+    final index = project.video.indexOf(clip);
+    project.video.insert(index + 1, second);
+    project.packVideoTrack();
+    selectedId = second.id;
+    setState(() {});
   }
 
-  void move(int delta) {
-    final next = sel + delta;
-    if (next < 0 || next >= clips.length) return;
-    clips.insert(next, clips.removeAt(sel));
-    setState(() => sel = next);
+  void duplicateSelected() {
+    final clip = selectedVideo;
+    if (clip == null || selectedTrack != 'video') return;
+    checkpoint();
+    final copy = clip.duplicate();
+    project.video.add(copy);
+    project.packVideoTrack();
+    selectedId = copy.id;
+    setState(() {});
   }
 
-  void remove() {
-    clips.removeAt(sel);
-    select(sel >= clips.length && sel > 0 ? sel - 1 : sel);
+  void deleteSelected() {
+    checkpoint();
+    if (selectedTrack == 'video') {
+      project.video.removeWhere((clip) => clip.id == selectedId);
+      project.packVideoTrack();
+    } else if (selectedTrack == 'text') {
+      project.text.removeWhere((clip) => clip.id == selectedId);
+    } else if (selectedTrack == 'music') {
+      project.music.removeWhere((clip) => clip.id == selectedId);
+    }
+    selectedId = null;
+    showPlayhead();
+  }
+
+  void undo() {
+    final restored = history.undo(project);
+    if (restored == null) return;
+    project = restored;
+    showPlayhead();
+  }
+
+  void redo() {
+    final restored = history.redo(project);
+    if (restored == null) return;
+    project = restored;
+    showPlayhead();
   }
 
   Future<void> export() async {
-    setState(() => busy = true);
+    setState(() {
+      exporting = true;
+      exportProgress = 0;
+      exportError = null;
+    });
+    final client = ExportClient(apiBase: ref.read(apiBaseProvider));
     try {
-      final url = await ExportClient(apiBase: ref.read(apiBaseProvider)).render(project);
+      final started = await client.start(project);
+      jobId = started.id;
+      final done = await client.waitFor(
+        started.id,
+        onProgress: (job) {
+          if (mounted) setState(() => exportProgress = job.progress);
+        },
+      );
       if (!mounted) return;
+      if (done.status == 'cancelled') {
+        toast('Export cancelled');
+        return;
+      }
+      if (!done.isDone || done.url == null) {
+        throw Exception(done.error ?? 'Export failed');
+      }
+      final url = client.videoUrl(done.url!);
       await showDialog<void>(
         context: context,
         builder: (_) => AlertDialog(
           title: const Text('Your video is ready'),
           actions: [
             FilledButton(
-              onPressed: () => launchUrl(url, mode: LaunchMode.externalApplication),
+              onPressed: () =>
+                  launchUrl(url, mode: LaunchMode.externalApplication),
               child: const Text('Open video'),
             ),
           ],
         ),
       );
     } catch (error) {
-      if (mounted) toast('Export failed: $error');
+      setState(() => exportError = '$error');
+      toast('Export failed: $error');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) setState(() => exporting = false);
     }
   }
 
-  Widget preview() {
-    final current = clip;
-    final currentPlayer = player;
-    if (current == null) {
-      return const Center(child: Text('Add a video to start editing'));
-    }
-    if (currentPlayer == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final alignment = Alignment(current.x * 2 - 1, current.y * 2 - 1);
-    return Center(
-      child: AspectRatio(
-        aspectRatio: project.aspectRatio,
-        child: ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Transform.scale(
-                scale: current.zoom,
-                alignment: alignment,
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  alignment: alignment,
-                  child: SizedBox.fromSize(
-                    size: currentPlayer.value.size,
-                    child: VideoPlayer(currentPlayer),
-                  ),
-                ),
-              ),
-              Align(
-                alignment: const Alignment(0, .7),
-                child: Text(
-                  current.caption,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    shadows: [Shadow(blurRadius: 6, color: Colors.black)],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget slider(
-    String label,
-    double value,
-    double min,
-    double max,
-    ValueChanged<double> onChanged,
-  ) =>
-      Row(
-        children: [
-          SizedBox(width: 90, child: Text(label)),
-          Expanded(
-            child: Slider(
-              value: value,
-              min: min,
-              max: max,
-              onChanged: (next) => setState(() => onChanged(next)),
-            ),
-          ),
-        ],
-      );
-
-  Widget tools() {
-    final current = clip;
-    if (current == null) return const SizedBox();
-    return ListView(
-      key: ObjectKey(current),
-      padding: const EdgeInsets.all(16),
-      children: [
-        Wrap(
-          spacing: 8,
-          children: [
-            IconButton(
-              tooltip: 'Play or pause',
-              onPressed: player == null ? null : togglePlay,
-              icon: Icon(
-                player?.value.isPlaying == true ? Icons.pause : Icons.play_arrow,
-              ),
-            ),
-            IconButton(
-              tooltip: 'Split here',
-              onPressed: player == null ? null : split,
-              icon: const Icon(Icons.content_cut),
-            ),
-            IconButton(
-              tooltip: 'Move earlier',
-              onPressed: () => move(-1),
-              icon: const Icon(Icons.arrow_back),
-            ),
-            IconButton(
-              tooltip: 'Move later',
-              onPressed: () => move(1),
-              icon: const Icon(Icons.arrow_forward),
-            ),
-            IconButton(
-              tooltip: 'Mute',
-              onPressed: () {
-                setState(() => current.mute = !current.mute);
-                player?.setVolume(current.mute ? 0 : 1);
-              },
-              icon: Icon(current.mute ? Icons.volume_off : Icons.volume_up),
-            ),
-            IconButton(
-              tooltip: 'Delete clip',
-              onPressed: remove,
-              icon: const Icon(Icons.delete),
-            ),
-          ],
-        ),
-        Text(
-          'Trim: ${current.start.toStringAsFixed(1)} s to ${current.end.toStringAsFixed(1)} s',
-        ),
-        RangeSlider(
-          values: RangeValues(current.start, current.end),
-          max: current.length,
-          onChanged: (values) {
-            if (values.end - values.start < .2) return;
-            final moved =
-                values.start != current.start ? values.start : values.end;
-            setState(() {
-              current.start = values.start;
-              current.end = values.end;
-            });
-            if (player != null) seek(player!, moved);
-          },
-        ),
-        slider('Speed ${current.speed.toStringAsFixed(1)}x', current.speed, .5, 2,
-            (value) {
-          current.speed = value;
-          player?.setPlaybackSpeed(value);
-        }),
-        slider('Crop zoom', current.zoom, 1, 3, (value) => current.zoom = value),
-        slider('Left–right', current.x, 0, 1, (value) => current.x = value),
-        slider('Up–down', current.y, 0, 1, (value) => current.y = value),
-        TextFormField(
-          initialValue: current.caption,
-          decoration: const InputDecoration(labelText: 'Caption'),
-          onChanged: (value) => setState(() => current.caption = value),
-        ),
-      ],
-    );
+  Future<void> cancelExport() async {
+    final id = jobId;
+    if (id == null) return;
+    await ExportClient(apiBase: ref.read(apiBaseProvider)).cancel(id);
   }
 
   @override
   void dispose() {
-    final current = player;
-    final listener = _playerListener;
-    if (current != null && listener != null) {
-      current.removeListener(listener);
-    }
-    current?.dispose();
+    player?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width > 800;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Reel Studio'),
         actions: [
+          IconButton(
+            tooltip: 'Undo',
+            onPressed: history.canUndo ? undo : null,
+            icon: const Icon(Icons.undo),
+          ),
+          IconButton(
+            tooltip: 'Redo',
+            onPressed: history.canRedo ? redo : null,
+            icon: const Icon(Icons.redo),
+          ),
           DropdownButton<String>(
             value: project.ratio,
             items: [
@@ -344,59 +349,456 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             ],
             onChanged: (ratio) => setState(() => project.ratio = ratio!),
           ),
-          const SizedBox(width: 12),
-          FilledButton(
-            onPressed: clips.isEmpty || busy ? null : export,
-            child: Text(busy ? 'Exporting…' : 'Export'),
+          const SizedBox(width: 8),
+          DropdownButton<String>(
+            value: project.resolution,
+            items: [
+              for (final resolution in exportResolutions)
+                DropdownMenuItem(value: resolution, child: Text(resolution)),
+            ],
+            onChanged: (resolution) =>
+                setState(() => project.resolution = resolution!),
           ),
+          const SizedBox(width: 8),
+          if (exporting)
+            TextButton(onPressed: cancelExport, child: const Text('Cancel')),
+          FilledButton(
+            onPressed: project.video.isEmpty || exporting ? null : export,
+            child: Text(exporting ? 'Exporting…' : 'Export'),
+          ),
+          if (exportError != null)
+            TextButton(onPressed: export, child: const Text('Retry')),
           const SizedBox(width: 12),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Flex(
-                direction: wide ? Axis.horizontal : Axis.vertical,
-                children: [
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: preview(),
-                    ),
+      body: Column(
+        children: [
+          if (exporting) LinearProgressIndicator(value: exportProgress),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth > 800;
+                final panes = [
+                  Expanded(flex: 3, child: preview()),
+                  SizedBox(
+                    width: wide ? 280 : constraints.maxWidth,
+                    height: wide ? null : 180,
+                    child: inspector(),
                   ),
-                  Expanded(child: tools()),
-                ],
-              ),
+                ];
+                return wide
+                    ? Row(children: panes)
+                    : Column(children: panes);
+              },
             ),
-            SizedBox(
-              height: 64,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.all(8),
-                children: [
-                  for (var i = 0; i < clips.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          'Clip ${i + 1}: ${clips[i].outputDuration.toStringAsFixed(1)} s',
-                        ),
-                        selected: i == sel,
-                        onSelected: (_) => select(i),
+          ),
+          toolbar(),
+          SizedBox(height: 168, child: timeline()),
+        ],
+      ),
+    );
+  }
+
+  Widget preview() {
+    final clip = clipAt(playhead);
+    if (clip == null) {
+      return const Center(child: Text('Add a video or image to start editing'));
+    }
+    Widget media;
+    if (clip.kind == MediaKind.image) {
+      media = imageBytes == null
+          ? const Center(child: CircularProgressIndicator())
+          : Image.memory(imageBytes!, fit: BoxFit.cover);
+    } else if (player == null) {
+      media = const Center(child: CircularProgressIndicator());
+    } else {
+      media = FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox.fromSize(
+          size: player!.value.size,
+          child: VideoPlayer(player!),
+        ),
+      );
+    }
+    final caption = project.text.cast<TextClip?>().firstWhere(
+          (item) =>
+              item != null &&
+              playhead >= item.timelineStart &&
+              playhead < item.timelineStart + item.duration,
+          orElse: () => null,
+        );
+    return Center(
+      child: AspectRatio(
+        aspectRatio: project.aspectRatio,
+        child: ClipRect(
+          child: GestureDetector(
+            onScaleUpdate: (details) {
+              checkpoint();
+              setState(() {
+                clip.zoom = (clip.zoom * details.scale).clamp(1, 3);
+                clip.x = (clip.x + details.focalPointDelta.dx / 300).clamp(0, 1);
+                clip.y = (clip.y + details.focalPointDelta.dy / 300).clamp(0, 1);
+              });
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..rotateZ(clip.rotate * 3.1415926535 / 180)
+                    ..scaleByDouble(
+                      clip.flipH ? -clip.zoom : clip.zoom,
+                      clip.flipV ? -clip.zoom : clip.zoom,
+                      1,
+                      1,
+                    ),
+                  child: media,
+                ),
+                if (caption != null)
+                  Align(
+                    alignment: caption.style.position == 'top'
+                        ? const Alignment(0, -0.7)
+                        : caption.style.position == 'center'
+                            ? Alignment.center
+                            : const Alignment(0, 0.7),
+                    child: Text(
+                      caption.text,
+                      textAlign: TextAlign.center,
+                      textDirection: _isRtl(caption.text)
+                          ? TextDirection.rtl
+                          : TextDirection.ltr,
+                      style: TextStyle(
+                        fontSize: caption.style.fontSize / 2,
+                        fontWeight: FontWeight.w800,
+                        color: _parseColor(caption.style.color),
+                        shadows: const [
+                          Shadow(blurRadius: 6, color: Colors.black),
+                        ],
                       ),
                     ),
-                  ActionChip(
-                    avatar: const Icon(Icons.add),
-                    label: const Text('Add video'),
-                    onPressed: add,
                   ),
-                ],
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  Widget inspector() {
+    final video = selectedTrack == 'video' ? selectedVideo : null;
+    TextClip? text;
+    for (final clip in project.text) {
+      if (clip.id == selectedId) text = clip;
+    }
+    AudioClip? music;
+    for (final clip in project.music) {
+      if (clip.id == selectedId) music = clip;
+    }
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        if (video != null) ...[
+          Text('Speed ${video.speed.toStringAsFixed(1)}x'),
+          Slider(
+            value: video.speed,
+            min: 0.5,
+            max: 2,
+            onChanged: (value) => setState(() => video.speed = value),
+          ),
+          Text('Volume ${video.volume.toStringAsFixed(2)}'),
+          Slider(
+            value: video.volume,
+            min: 0,
+            max: 1,
+            onChanged: (value) => setState(() => video.volume = value),
+          ),
+          DropdownButton<TransitionType>(
+            value: video.transition,
+            items: [
+              for (final transition in TransitionType.values)
+                DropdownMenuItem(
+                  value: transition,
+                  child: Text(transition.name),
+                ),
+            ],
+            onChanged: (value) => setState(() => video.transition = value!),
+          ),
+          Wrap(
+            children: [
+              TextButton(
+                onPressed: () => setState(() => video.rotate = (video.rotate + 90) % 360),
+                child: const Text('Rotate'),
+              ),
+              TextButton(
+                onPressed: () => setState(() => video.flipH = !video.flipH),
+                child: const Text('Flip H'),
+              ),
+              TextButton(
+                onPressed: () => setState(() => video.flipV = !video.flipV),
+                child: const Text('Flip V'),
+              ),
+            ],
+          ),
+        ],
+        if (text != null) ...[
+          TextFormField(
+            initialValue: text.text,
+            decoration: const InputDecoration(labelText: 'Caption'),
+            onChanged: (value) => setState(() => text!.text = value),
+          ),
+          DropdownButton<String>(
+            value: text.style.font,
+            items: [
+              for (final font in captionFonts)
+                DropdownMenuItem(value: font, child: Text(font)),
+            ],
+            onChanged: (font) =>
+                setState(() => text!.style = text.style.copyWith(font: font)),
+          ),
+          DropdownButton<String>(
+            value: text.style.position,
+            items: [
+              for (final position in captionPositions)
+                DropdownMenuItem(value: position, child: Text(position)),
+            ],
+            onChanged: (position) => setState(
+              () => text!.style = text.style.copyWith(position: position),
+            ),
+          ),
+        ],
+        if (music != null) ...[
+          Text('Music volume ${music.volume.toStringAsFixed(2)}'),
+          Slider(
+            value: music.volume,
+            min: 0,
+            max: 1,
+            onChanged: (value) => setState(() => music!.volume = value),
+          ),
+          SwitchListTile(
+            title: const Text('Loop'),
+            value: music.loop,
+            onChanged: (value) => setState(() => music!.loop = value),
+          ),
+          SwitchListTile(
+            title: const Text('Lower under voice'),
+            value: music.duckUnderVoice,
+            onChanged: (value) => setState(() => music!.duckUnderVoice = value),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget toolbar() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Wrap(
+        spacing: 4,
+        children: [
+          IconButton(
+            tooltip: playing ? 'Pause' : 'Play',
+            onPressed: project.video.isEmpty ? null : togglePlay,
+            icon: Icon(playing ? Icons.pause : Icons.play_arrow),
+          ),
+          IconButton(tooltip: 'Split', onPressed: split, icon: const Icon(Icons.content_cut)),
+          IconButton(tooltip: 'Duplicate', onPressed: duplicateSelected, icon: const Icon(Icons.copy)),
+          IconButton(tooltip: 'Delete', onPressed: deleteSelected, icon: const Icon(Icons.delete)),
+          TextButton(onPressed: addVideo, child: const Text('Add video')),
+          TextButton(onPressed: addImage, child: const Text('Add image')),
+          TextButton(onPressed: addCaption, child: const Text('Add caption')),
+          TextButton(onPressed: addMusic, child: const Text('Add music')),
+        ],
+      ),
+    );
+  }
+
+  Widget timeline() {
+    final width = (project.duration + 2) * pixelsPerSecond;
+    return Listener(
+      onPointerSignal: (event) {
+        if (event is PointerScrollEvent) {
+          setState(() {
+            pixelsPerSecond =
+                (pixelsPerSecond - event.scrollDelta.dy * 0.1).clamp(16, 160);
+          });
+        }
+      },
+      child: GestureDetector(
+        onTapDown: (details) {
+          playhead = (details.localPosition.dx / pixelsPerSecond)
+              .clamp(0, project.duration);
+          showPlayhead();
+        },
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: width < 400 ? 400 : width,
+            child: Column(
+              children: [
+                trackRow('Video', project.video.map(videoBlock)),
+                trackRow(
+                  'Text',
+                  project.text.map(
+                    (clip) => block(
+                      clip.id,
+                      'text',
+                      clip.timelineStart,
+                      clip.duration,
+                      clip.text,
+                      Colors.teal,
+                    ),
+                  ),
+                ),
+                trackRow(
+                  'Voice',
+                  project.voice.map(
+                    (clip) => block(
+                      clip.id,
+                      'voice',
+                      clip.timelineStart,
+                      clip.duration,
+                      'Voice',
+                      Colors.orange,
+                    ),
+                  ),
+                ),
+                trackRow(
+                  'Music',
+                  project.music.map(
+                    (clip) => block(
+                      clip.id,
+                      'music',
+                      clip.timelineStart,
+                      clip.duration,
+                      'Music',
+                      Colors.purple,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget trackRow(String label, Iterable<Widget> children) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          SizedBox(width: 56, child: Text(label, style: const TextStyle(fontSize: 12))),
+          Expanded(child: Stack(children: [...children, playheadLine()])),
+        ],
+      ),
+    );
+  }
+
+  Widget playheadLine() {
+    return Positioned(
+      left: playhead * pixelsPerSecond,
+      top: 0,
+      bottom: 0,
+      child: Container(width: 2, color: Colors.redAccent),
+    );
+  }
+
+  Widget videoBlock(MediaClip clip) => block(
+        clip.id,
+        'video',
+        clip.timelineStart,
+        clip.duration,
+        clip.kind == MediaKind.image ? 'Image' : 'Video',
+        Colors.indigo,
+        onTrim: (dx, left) {
+          final delta = dx / pixelsPerSecond;
+          setState(() {
+            if (left) {
+              final next = (clip.duration - delta).clamp(0.2, clip.sourceLength);
+              clip.sourceStart += clip.duration - next;
+              clip.duration = next;
+            } else {
+              clip.duration = (clip.duration + delta).clamp(0.2, clip.sourceLength);
+            }
+            project.packVideoTrack();
+          });
+        },
+        onMove: (dx) {
+          final snaps = <double>[0, playhead];
+          for (final other in project.video) {
+            snaps.add(other.timelineStart);
+            snaps.add(other.timelineStart + other.duration);
+          }
+          setState(() {
+            clip.timelineStart = Project.snap(
+              (clip.timelineStart + dx / pixelsPerSecond).clamp(0, 600),
+              snaps,
+            );
+          });
+        },
+      );
+
+  Widget block(
+    String id,
+    String track,
+    double start,
+    double duration,
+    String label,
+    Color color, {
+    void Function(double dx)? onMove,
+    void Function(double dx, bool left)? onTrim,
+  }) {
+    return Positioned(
+      left: start * pixelsPerSecond,
+      width: duration * pixelsPerSecond,
+      top: 4,
+      bottom: 4,
+      child: GestureDetector(
+        onTap: () => setState(() {
+          selectedId = id;
+          selectedTrack = track;
+        }),
+        onHorizontalDragStart: (_) => checkpoint(),
+        onHorizontalDragUpdate: (details) => onMove?.call(details.delta.dx),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: selectedId == id ? color : color.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(
+            children: [
+              if (onTrim != null)
+                GestureDetector(
+                  onHorizontalDragUpdate: (details) =>
+                      onTrim(details.delta.dx, true),
+                  child: const SizedBox(width: 8, child: ColoredBox(color: Colors.white24)),
+                ),
+              Expanded(
+                child: Center(
+                  child: Text(label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                ),
+              ),
+              if (onTrim != null)
+                GestureDetector(
+                  onHorizontalDragUpdate: (details) =>
+                      onTrim(details.delta.dx, false),
+                  child: const SizedBox(width: 8, child: ColoredBox(color: Colors.white24)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+bool _isRtl(String text) =>
+    text.runes.any((rune) => rune >= 0x0590 && rune <= 0x08FF);
+
+Color _parseColor(String hex) {
+  final value = hex.replaceAll('#', '');
+  return Color(int.parse('FF$value', radix: 16));
 }

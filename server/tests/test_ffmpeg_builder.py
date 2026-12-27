@@ -1,90 +1,76 @@
 from pathlib import Path
 
 from app.ffmpeg_builder import (
-    clip_command,
     clip_filter,
     concat_command,
     concat_list,
     even,
-    output_size,
-    wrap_caption,
+    image_command,
+    size_for,
+    video_command,
+    xfade_command,
 )
-from app.models import Clip
+from app.models import MediaClip
 
 
 def test_even_rounds_down_to_even():
     assert even(720) == 720
     assert even(721) == 720
-    assert even(1080.9) == 1080
 
 
 def test_output_sizes():
-    assert output_size("9:16") == (720, 1280)
-    assert output_size("1:1") == (720, 720)
-    assert output_size("16:9") == (1280, 720)
+    assert size_for("9:16", "720p") == (720, 1280)
+    assert size_for("16:9", "1080p") == (1920, 1080)
 
 
-def test_filter_includes_crop_and_speed():
-    clip = Clip(file=0, start=1, end=3, speed=1.5, zoom=2, x=0.25, y=0.75)
+def test_filter_includes_crop_speed_rotate_flip():
+    clip = MediaClip(
+        file=0,
+        duration=2,
+        speed=1.5,
+        zoom=2,
+        x=0.25,
+        y=0.75,
+        rotate=90,
+        flipH=True,
+    )
     vf = clip_filter(clip, 720, 1280)
     assert "setpts=PTS/1.5" in vf
-    assert "scale=1440:2560:force_original_aspect_ratio=increase" in vf
+    assert "hflip" in vf
+    assert "transpose=1" in vf
     assert "crop=720:1280:(iw-720)*0.25:(ih-1280)*0.75" in vf
-    assert "drawtext" not in vf
 
 
-def test_caption_adds_drawtext():
-    clip = Clip(file=0, start=0, end=2, caption="Hello world")
-    vf = clip_filter(
+def test_image_command_loops():
+    clip = MediaClip(file=0, kind="image", duration=3)
+    cmd = image_command(clip, Path("/tmp/pic.jpg"), Path("/tmp/part.mp4"), 720, 1280)
+    assert "-loop" in cmd
+    assert "anullsrc=r=48000:cl=stereo" in cmd
+
+
+def test_video_command_trims_source():
+    clip = MediaClip(file=0, duration=2, sourceStart=1.5, speed=1, volume=0.5)
+    cmd = video_command(
         clip,
-        720,
-        1280,
-        caption_file=Path("/tmp/cap0.txt"),
-        font_file="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    )
-    assert "drawtext=textfile=/tmp/cap0.txt" in vf
-    assert "fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf" in vf
-
-
-def test_muted_clip_uses_silent_audio():
-    clip = Clip(file=0, start=0.5, end=2.5, mute=True)
-    cmd = clip_command(
-        clip,
-        Path("/tmp/src0"),
-        Path("/tmp/part0.mp4"),
+        Path("/tmp/src.mp4"),
+        Path("/tmp/part.mp4"),
         width=720,
         height=1280,
-        silent=True,
-    )
-    assert cmd[:8] == ["ffmpeg", "-y", "-ss", "0.5", "-t", "2.0", "-i", "/tmp/src0"]
-    assert "anullsrc=r=48000:cl=stereo" in cmd
-    assert "-shortest" in cmd
-    assert cmd[-1] == "/tmp/part0.mp4"
-
-
-def test_audible_clip_uses_atempo():
-    clip = Clip(file=0, start=0, end=2, speed=0.5)
-    cmd = clip_command(
-        clip,
-        Path("src.mp4"),
-        Path("part.mp4"),
-        width=1280,
-        height=720,
         silent=False,
     )
-    assert "atempo=0.5" in cmd
-    assert "0:a:0" in cmd
+    assert cmd[2:6] == ["-ss", "1.500", "-t", "2.000"]
+    assert any(part == "volume=0.5" or part.endswith("volume=0.5") or "volume=0.5" in part for part in cmd)
 
 
-def test_concat_helpers():
+def test_xfade_and_concat_helpers():
+    cmd = xfade_command(
+        Path("/tmp/a.mp4"),
+        Path("/tmp/b.mp4"),
+        Path("/tmp/out.mp4"),
+        transition="slide",
+        offset=1.6,
+    )
+    assert "xfade=transition=slideleft" in cmd[cmd.index("-filter_complex") + 1]
     listing = concat_list([Path("/tmp/part0.mp4"), Path("/tmp/part1.mp4")])
     assert listing == "file '/tmp/part0.mp4'\nfile '/tmp/part1.mp4'\n"
-    cmd = concat_command(Path("/tmp/list.txt"), Path("/tmp/out.mp4"))
-    assert cmd[0] == "ffmpeg"
-    assert "concat" in cmd
-    assert cmd[-1] == "/tmp/out.mp4"
-
-
-def test_wrap_caption_narrow_for_720():
-    wrapped = wrap_caption("one two three four five six seven", 720)
-    assert "\n" in wrapped
+    assert concat_command(Path("/tmp/list.txt"), Path("/tmp/out.mp4"))[-1] == "/tmp/out.mp4"

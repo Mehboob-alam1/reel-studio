@@ -45,6 +45,8 @@ Android emulator: `http://10.0.2.2:8000`.
 
 Local HTTP is enabled for development (`usesCleartextTraffic` on Android, `NSAllowsLocalNetworking` on iOS). Use HTTPS in production.
 
+The editor uses project JSON version 1. Export starts a job at `POST /jobs` and polls `GET /jobs/{id}`.
+
 ## Tests
 
 ```bash

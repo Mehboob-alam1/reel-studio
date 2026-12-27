@@ -1,73 +1,359 @@
+from __future__ import annotations
+
 import json
 import subprocess
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
 
 from .ffmpeg_builder import (
-    clip_command,
+    URDU_FONT_CANDIDATES,
     concat_command,
     concat_list,
     find_font,
-    output_size,
+    image_command,
     probe_audio_command,
-    wrap_caption,
+    size_for,
+    video_command,
+    xfade_command,
 )
-from .models import Project
+from .models import AudioClip, Project, TextClip
 
 OUT = Path("out")
 OUT.mkdir(exist_ok=True)
 
+_jobs: dict[str, dict] = {}
+_lock = threading.Lock()
 
-def run(args: list[str]) -> str:
+
+def run(args: list[str], timeout: int = 300) -> str:
     return subprocess.run(
-        args, check=True, capture_output=True, text=True, timeout=300
+        args, check=True, capture_output=True, text=True, timeout=timeout
     ).stdout
 
 
-def render_project(project_json: str, files: list[UploadFile]) -> dict[str, str]:
+def _set_job(job_id: str, **fields) -> None:
+    with _lock:
+        _jobs[job_id].update(fields)
+
+
+def get_job(job_id: str) -> dict:
+    with _lock:
+        job = _jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found")
+        return dict(job)
+
+
+def cancel_job(job_id: str) -> dict:
+    with _lock:
+        job = _jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found")
+        job["cancel"] = True
+        if job["status"] in {"queued", "running"}:
+            job["status"] = "cancelled"
+        return dict(job)
+
+
+def start_job(project_json: str, files: list[UploadFile]) -> dict:
     try:
         project = Project(**json.loads(project_json))
         project.validate_file_indexes(len(files))
-        width, height = output_size(project.ratio)
-        font_file = find_font()
-        with tempfile.TemporaryDirectory() as tmp_name:
-            tmp = Path(tmp_name)
-            sources: list[Path] = []
-            for index, upload in enumerate(files):
-                path = tmp / f"src{index}"
-                path.write_bytes(upload.file.read())
-                sources.append(path)
-            parts: list[Path] = []
-            for index, clip in enumerate(project.clips):
-                source = sources[clip.file]
+    except Exception as error:
+        raise HTTPException(400, f"Invalid project: {error}") from error
+
+    blobs = [(upload.filename or f"file{i}", upload.file.read()) for i, upload in enumerate(files)]
+    job_id = uuid.uuid4().hex
+    with _lock:
+        _jobs[job_id] = {
+            "id": job_id,
+            "status": "queued",
+            "progress": 0.0,
+            "url": None,
+            "error": None,
+            "cancel": False,
+        }
+    thread = threading.Thread(
+        target=_run_job, args=(job_id, project, blobs), daemon=True
+    )
+    thread.start()
+    return get_job(job_id)
+
+
+def _cancelled(job_id: str) -> bool:
+    with _lock:
+        return bool(_jobs[job_id].get("cancel"))
+
+
+def _run_job(job_id: str, project: Project, blobs: list[tuple[str, bytes]]) -> None:
+    _set_job(job_id, status="running", progress=0.05)
+    try:
+        url = render_project(project, blobs, job_id)
+        if _cancelled(job_id):
+            _set_job(job_id, status="cancelled", progress=0)
+            return
+        _set_job(job_id, status="done", progress=1, url=url)
+    except Exception as error:
+        if _cancelled(job_id):
+            _set_job(job_id, status="cancelled")
+        else:
+            _set_job(job_id, status="failed", error=str(error))
+
+
+def render_project(
+    project: Project, blobs: list[tuple[str, bytes]], job_id: str | None = None
+) -> str:
+    width, height = size_for(project.ratio, project.resolution)
+    font = find_font()
+    urdu_font = find_font(URDU_FONT_CANDIDATES) or font
+    with tempfile.TemporaryDirectory() as tmp_name:
+        tmp = Path(tmp_name)
+        sources: list[Path] = []
+        for index, (name, data) in enumerate(blobs):
+            suffix = Path(name).suffix or ".bin"
+            path = tmp / f"src{index}{suffix}"
+            path.write_bytes(data)
+            sources.append(path)
+
+        parts: list[Path] = []
+        clips = sorted(project.video, key=lambda clip: clip.timelineStart)
+        for index, clip in enumerate(clips):
+            if job_id and _cancelled(job_id):
+                raise RuntimeError("cancelled")
+            source = sources[clip.file]
+            part = tmp / f"part{index}.mp4"
+            if clip.kind == "image":
+                run(image_command(clip, source, part, width, height))
+            else:
                 audio = run(probe_audio_command(source)).strip()
-                silent = clip.mute or not audio
-                caption_file = None
-                if clip.caption.strip():
-                    caption_file = tmp / f"cap{index}.txt"
-                    caption_file.write_text(wrap_caption(clip.caption, width))
-                part = tmp / f"part{index}.mp4"
+                silent = clip.volume <= 0 or not audio
                 run(
-                    clip_command(
+                    video_command(
                         clip,
                         source,
                         part,
                         width=width,
                         height=height,
                         silent=silent,
-                        caption_file=caption_file,
-                        font_file=font_file,
                     )
                 )
-                parts.append(part)
-            listing = tmp / "list.txt"
-            listing.write_text(concat_list(parts))
-            name = f"{uuid.uuid4().hex}.mp4"
-            run(concat_command(listing, OUT / name))
-        return {"url": f"/out/{name}"}
+            parts.append(part)
+            if job_id:
+                _set_job(job_id, progress=0.1 + 0.5 * (index + 1) / max(len(clips), 1))
+
+        timeline = _join_parts(tmp, parts, clips)
+        if project.text:
+            timeline = _burn_text(tmp, timeline, project.text, width, height, font, urdu_font)
+        if project.voice or project.music:
+            timeline = _mix_audio(tmp, timeline, project, sources)
+        name = f"{uuid.uuid4().hex}.mp4"
+        dest = OUT / name
+        dest.write_bytes(timeline.read_bytes())
+        if job_id:
+            _set_job(job_id, progress=0.95)
+        return f"/out/{name}"
+
+
+def _join_parts(tmp: Path, parts: list[Path], clips: list) -> Path:
+    if len(parts) == 1:
+        return parts[0]
+    current = parts[0]
+    elapsed = clips[0].duration
+    for index in range(1, len(parts)):
+        transition = clips[index - 1].transition
+        output = tmp / f"join{index}.mp4"
+        if transition == "cut":
+            listing = tmp / f"list{index}.txt"
+            listing.write_text(concat_list([current, parts[index]]))
+            run(concat_command(listing, output))
+            elapsed += clips[index].duration
+        else:
+            fade = min(0.4, clips[index - 1].duration / 2, clips[index].duration / 2)
+            offset = max(elapsed - fade, 0)
+            run(
+                xfade_command(
+                    current,
+                    parts[index],
+                    output,
+                    transition=transition,
+                    offset=offset,
+                    duration=fade,
+                )
+            )
+            elapsed = elapsed + clips[index].duration - fade
+        current = output
+    return current
+
+
+def _escape_drawtext(text: str) -> str:
+    return (
+        text.replace("\\", "\\\\")
+        .replace(":", "\\:")
+        .replace("'", "\\'")
+        .replace("%", "\\%")
+    )
+
+
+def _text_y(position: str) -> str:
+    return {"top": "h*0.12", "center": "(h-text_h)/2", "bottom": "h*0.78-text_h/2"}[
+        position
+    ]
+
+
+def _burn_text(
+    tmp: Path,
+    source: Path,
+    texts: list[TextClip],
+    width: int,
+    height: int,
+    font: str | None,
+    urdu_font: str | None,
+) -> Path:
+    filters = []
+    for index, clip in enumerate(texts):
+        if not clip.text.strip():
+            continue
+        use_urdu = clip.style.font in {"Noto Nastaliq Urdu", "Noto Naskh Arabic"}
+        font_file = urdu_font if use_urdu else font
+        font_opt = f":fontfile={font_file}" if font_file else ""
+        color = clip.style.color.lstrip("#")
+        start = clip.timelineStart
+        end = clip.timelineStart + clip.duration
+        if clip.style.wordHighlight and clip.words:
+            for word in clip.words:
+                highlight = clip.style.highlightColor.lstrip("#")
+                filters.append(
+                    "drawtext="
+                    f"text='{_escape_drawtext(word.text)}'{font_opt}:"
+                    f"fontsize={int(clip.style.fontSize)}:fontcolor=0x{highlight}:"
+                    f"borderw=3:x=(w-text_w)/2:y={_text_y(clip.style.position)}:"
+                    f"enable='between(t,{word.start:.3f},{word.end:.3f})'"
+                )
+        else:
+            filters.append(
+                "drawtext="
+                f"text='{_escape_drawtext(clip.text)}'{font_opt}:"
+                f"fontsize={int(clip.style.fontSize)}:fontcolor=0x{color}:"
+                f"borderw=3:x=(w-text_w)/2:y={_text_y(clip.style.position)}:"
+                f"enable='between(t,{start:.3f},{end:.3f})'"
+            )
+    if not filters:
+        return source
+    output = tmp / "text.mp4"
+    run(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(source),
+            "-vf",
+            ",".join(filters),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "copy",
+            str(output),
+        ]
+    )
+    return output
+
+
+def _audio_chain(clip: AudioClip, input_index: int, label: str) -> str:
+    delay_ms = int(clip.timelineStart * 1000)
+    filters = [
+        f"atrim=start={clip.sourceStart}:duration={clip.duration if not clip.loop else clip.sourceLength}",
+        "asetpts=PTS-STARTPTS",
+        f"volume={clip.volume}",
+    ]
+    if clip.loop:
+        filters.append("aloop=loop=-1:size=2e9")
+        filters.append(f"atrim=duration={clip.duration}")
+    if clip.fadeIn > 0:
+        filters.append(f"afade=t=in:st=0:d={clip.fadeIn}")
+    if clip.fadeOut > 0:
+        start = max(clip.duration - clip.fadeOut, 0)
+        filters.append(f"afade=t=out:st={start}:d={clip.fadeOut}")
+    filters.append(f"adelay={delay_ms}|{delay_ms}")
+    return f"[{input_index}:a]{','.join(filters)}[{label}]"
+
+
+def _mix_audio(
+    tmp: Path, video: Path, project: Project, sources: list[Path]
+) -> Path:
+    inputs = ["-i", str(video)]
+    chains = ["[0:a]anull[base]"]
+    labels = ["[base]"]
+    next_index = 1
+    voice_labels = []
+    for clip in project.voice:
+        inputs += ["-i", str(sources[clip.file])]
+        label = f"v{next_index}"
+        chains.append(_audio_chain(clip, next_index, label))
+        voice_labels.append(f"[{label}]")
+        labels.append(f"[{label}]")
+        next_index += 1
+    for clip in project.music:
+        inputs += ["-i", str(sources[clip.file])]
+        label = f"m{next_index}"
+        chains.append(_audio_chain(clip, next_index, label))
+        music_label = f"[{label}]"
+        if clip.duckUnderVoice and voice_labels:
+            ducked = f"d{next_index}"
+            chains.append(
+                f"{''.join(voice_labels)}amix=inputs={len(voice_labels)}:normalize=0[voicebed]"
+                if len(voice_labels) > 1
+                else f"{voice_labels[0]}anull[voicebed]"
+            )
+            chains.append(
+                f"{music_label}[voicebed]sidechaincompress=threshold=0.05:ratio=8:attack=20:release=250[{ducked}]"
+            )
+            labels.append(f"[{ducked}]")
+        else:
+            labels.append(music_label)
+        next_index += 1
+    chains.append(
+        f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:dropout_transition=0[aout]"
+    )
+    output = tmp / "mix.mp4"
+    run(
+        [
+            "ffmpeg",
+            "-y",
+            *inputs,
+            "-filter_complex",
+            ";".join(chains),
+            "-map",
+            "0:v",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(output),
+        ]
+    )
+    return output
+
+
+def render_sync(project_json: str, files: list[UploadFile]) -> dict[str, str]:
+    try:
+        project = Project(**json.loads(project_json))
+        project.validate_file_indexes(len(files))
+        blobs = [
+            (upload.filename or f"file{i}", upload.file.read())
+            for i, upload in enumerate(files)
+        ]
+        return {"url": render_project(project, blobs)}
     except (ValueError, KeyError, IndexError, json.JSONDecodeError) as error:
         raise HTTPException(400, f"Invalid project: {error}") from error
     except subprocess.SubprocessError as error:
