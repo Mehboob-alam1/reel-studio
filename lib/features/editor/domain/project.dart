@@ -57,7 +57,12 @@ class Project {
   List<XFile> collectFiles() {
     final files = <XFile>[];
     void add(XFile file) {
-      if (files.every((item) => item.path != file.path)) files.add(file);
+      if (files.any((item) => identical(item, file))) return;
+      if (file.path.isNotEmpty &&
+          files.any((item) => item.path == file.path)) {
+        return;
+      }
+      files.add(file);
     }
 
     for (final clip in video) {
@@ -69,8 +74,13 @@ class Project {
     return files;
   }
 
-  int _indexOf(List<XFile> files, XFile file) =>
-      files.indexWhere((item) => item.path == file.path);
+  int _indexOf(List<XFile> files, XFile file) {
+    final byIdentity = files.indexWhere((item) => identical(item, file));
+    if (byIdentity >= 0) return byIdentity;
+    return files.indexWhere(
+      (item) => item.path.isNotEmpty && item.path == file.path,
+    );
+  }
 
   Map<String, dynamic> toJson() {
     final files = collectFiles();

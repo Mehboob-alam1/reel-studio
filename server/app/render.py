@@ -7,7 +7,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException
 
 from .ffmpeg_builder import (
     URDU_FONT_CANDIDATES,
@@ -40,34 +40,64 @@ def _set_job(job_id: str, **fields) -> None:
         _jobs[job_id].update(fields)
 
 
-def get_job(job_id: str) -> dict:
-    with _lock:
-        job = _jobs.get(job_id)
-        if not job:
-            raise HTTPException(404, "Job not found")
-        return dict(job)
+def _public_job(job: dict) -> dict:
+    return {
+        "id": job["id"],
+        "status": job["status"],
+        "progress": job["progress"],
+        "url": job["url"],
+        "error": job["error"],
+    }
 
 
-def cancel_job(job_id: str) -> dict:
+def _owned_job(job_id: str, uid: str | None) -> dict:
+    job = _jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    if uid is not None and job.get("owner") not in {None, uid}:
+        raise HTTPException(404, "Job not found")
+    return job
+
+
+def get_job(job_id: str, uid: str | None = None) -> dict:
     with _lock:
-        job = _jobs.get(job_id)
-        if not job:
-            raise HTTPException(404, "Job not found")
+        return _public_job(_owned_job(job_id, uid))
+
+
+def cancel_job(job_id: str, uid: str | None = None) -> dict:
+    with _lock:
+        job = _owned_job(job_id, uid)
         job["cancel"] = True
         if job["status"] in {"queued", "running"}:
             job["status"] = "cancelled"
-        return dict(job)
+        return _public_job(job)
 
 
-def start_job(project_json: str, files: list[UploadFile]) -> dict:
+def job_file(job_id: str, key: str) -> Path:
+    with _lock:
+        job = _jobs.get(job_id)
+        if not job or job.get("download_key") != key or not job.get("output"):
+            raise HTTPException(404, "Job not found")
+        path = Path(job["output"])
+    if not path.exists():
+        raise HTTPException(404, "Render file is gone")
+    return path
+
+
+def start_job(
+    project_json: str,
+    blobs: list[tuple[str, bytes]],
+    uid: str = "local-user",
+    private_download: bool = False,
+) -> dict:
     try:
         project = Project(**json.loads(project_json))
-        project.validate_file_indexes(len(files))
+        project.validate_file_indexes(len(blobs))
     except Exception as error:
         raise HTTPException(400, f"Invalid project: {error}") from error
 
-    blobs = [(upload.filename or f"file{i}", upload.file.read()) for i, upload in enumerate(files)]
     job_id = uuid.uuid4().hex
+    download_key = uuid.uuid4().hex
     with _lock:
         _jobs[job_id] = {
             "id": job_id,
@@ -76,12 +106,16 @@ def start_job(project_json: str, files: list[UploadFile]) -> dict:
             "url": None,
             "error": None,
             "cancel": False,
+            "owner": uid,
+            "download_key": download_key,
+            "private_download": private_download,
+            "output": None,
         }
     thread = threading.Thread(
         target=_run_job, args=(job_id, project, blobs), daemon=True
     )
     thread.start()
-    return get_job(job_id)
+    return get_job(job_id, uid)
 
 
 def _cancelled(job_id: str) -> bool:
@@ -96,7 +130,17 @@ def _run_job(job_id: str, project: Project, blobs: list[tuple[str, bytes]]) -> N
         if _cancelled(job_id):
             _set_job(job_id, status="cancelled", progress=0)
             return
-        _set_job(job_id, status="done", progress=1, url=url)
+        with _lock:
+            job = _jobs[job_id]
+            output = str(OUT / Path(url).name)
+            if job.get("private_download"):
+                url = f"/jobs/{job_id}/file?key={job['download_key']}"
+            job.update(
+                status="done",
+                progress=1,
+                url=url,
+                output=output,
+            )
     except Exception as error:
         if _cancelled(job_id):
             _set_job(job_id, status="cancelled")
@@ -345,14 +389,10 @@ def _mix_audio(
     return output
 
 
-def render_sync(project_json: str, files: list[UploadFile]) -> dict[str, str]:
+def render_sync(project_json: str, blobs: list[tuple[str, bytes]]) -> dict[str, str]:
     try:
         project = Project(**json.loads(project_json))
-        project.validate_file_indexes(len(files))
-        blobs = [
-            (upload.filename or f"file{i}", upload.file.read())
-            for i, upload in enumerate(files)
-        ]
+        project.validate_file_indexes(len(blobs))
         return {"url": render_project(project, blobs)}
     except (ValueError, KeyError, IndexError, json.JSONDecodeError) as error:
         raise HTTPException(400, f"Invalid project: {error}") from error

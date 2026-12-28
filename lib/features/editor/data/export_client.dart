@@ -25,15 +25,26 @@ class ExportJob {
 }
 
 class ExportClient {
-  ExportClient({required this.apiBase, http.Client? client})
-      : _client = client ?? http.Client();
+  ExportClient({
+    required this.apiBase,
+    this.authToken,
+    http.Client? client,
+  }) : _client = client ?? http.Client();
 
   final String apiBase;
+  final String? authToken;
   final http.Client _client;
+
+  Map<String, String> get _headers {
+    final token = authToken;
+    if (token == null || token.isEmpty) return const {};
+    return {'Authorization': 'Bearer $token'};
+  }
 
   Future<ExportJob> start(Project project) async {
     final payload = project.toExportPayload();
     final request = http.MultipartRequest('POST', Uri.parse('$apiBase/jobs'));
+    request.headers.addAll(_headers);
     request.fields['project'] = jsonEncode(payload.project);
     for (final file in payload.files) {
       request.files.add(
@@ -52,7 +63,10 @@ class ExportClient {
   }
 
   Future<ExportJob> status(String id) async {
-    final response = await _client.get(Uri.parse('$apiBase/jobs/$id'));
+    final response = await _client.get(
+      Uri.parse('$apiBase/jobs/$id'),
+      headers: _headers,
+    );
     if (response.statusCode != 200) {
       throw Exception(response.body);
     }
@@ -60,7 +74,10 @@ class ExportClient {
   }
 
   Future<void> cancel(String id) async {
-    await _client.post(Uri.parse('$apiBase/jobs/$id/cancel'));
+    await _client.post(
+      Uri.parse('$apiBase/jobs/$id/cancel'),
+      headers: _headers,
+    );
   }
 
   Future<ExportJob> waitFor(
@@ -76,7 +93,10 @@ class ExportClient {
     }
   }
 
-  Uri videoUrl(String path) => Uri.parse('$apiBase$path');
+  Uri videoUrl(String path) {
+    if (path.startsWith('http')) return Uri.parse(path);
+    return Uri.parse('$apiBase$path');
+  }
 
   ExportJob _jobFrom(Map<String, dynamic> json) => ExportJob(
         id: json['id'] as String,

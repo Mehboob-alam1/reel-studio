@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:reel_studio/features/editor/domain/audio_clip.dart';
@@ -74,5 +76,18 @@ void main() {
   test('snap pulls to nearby cut points', () {
     expect(Project.snap(1.05, [0, 1, 2], threshold: 0.12), 1);
     expect(Project.snap(1.4, [0, 1, 2], threshold: 0.12), 1.4);
+  });
+
+  test('in-memory files with empty paths stay distinct', () {
+    final first = XFile.fromData(Uint8List.fromList([1]), name: 'a.png');
+    final second = XFile.fromData(Uint8List.fromList([2]), name: 'b.png');
+    final project = Project(
+      video: [
+        MediaClip(file: first, kind: MediaKind.image, sourceLength: 3),
+        MediaClip(file: second, kind: MediaKind.image, sourceLength: 3),
+      ],
+    );
+    expect(project.collectFiles(), hasLength(2));
+    expect(project.toJson()['video'][1]['file'], 1);
   });
 }

@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function owns(ownerId) {
+      return signedIn() && request.auth.uid == ownerId;
+    }
+
+    match /users/{uid} {
+      allow read, write: if owns(uid);
+    }
+
+    match /projects/{projectId} {
+      allow read, delete: if owns(resource.data.ownerId);
+      allow create: if owns(request.resource.data.ownerId)
+        && request.resource.data.keys().hasAll(['ownerId', 'name', 'project', 'updatedAt']);
+      allow update: if owns(resource.data.ownerId)
+        && owns(request.resource.data.ownerId);
+    }
+
+    match /jobs/{jobId} {
+      allow read: if owns(resource.data.ownerId);
+      allow write: if false;
+    }
+  }
+}

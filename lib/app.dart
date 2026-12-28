@@ -1,18 +1,64 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/config.dart';
+import 'features/auth/auth_repository.dart';
+import 'features/auth/sign_in_page.dart';
 import 'features/editor/presentation/editor_page.dart';
+import 'features/projects/dashboard_page.dart';
 
 final apiBaseProvider = Provider<String>((ref) => apiBase);
 
+final authRepositoryProvider = Provider<AuthRepository>((ref) {
+  return AuthRepository();
+});
+
+class GoRouterRefreshStream extends ChangeNotifier {
+  GoRouterRefreshStream(Stream<dynamic> stream) {
+    notifyListeners();
+    _subscription = stream.listen((_) => notifyListeners());
+  }
+
+  late final StreamSubscription<dynamic> _subscription;
+
+  @override
+  void dispose() {
+    _subscription.cancel();
+    super.dispose();
+  }
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
+  final auth = ref.watch(authRepositoryProvider);
+  final refresh = GoRouterRefreshStream(auth.authState());
+  ref.onDispose(refresh.dispose);
   return GoRouter(
+    initialLocation: '/',
+    refreshListenable: refresh,
+    redirect: (context, state) {
+      final signedIn = auth.currentUser != null;
+      final signingIn = state.matchedLocation == '/sign-in';
+      if (!signedIn && !signingIn) return '/sign-in';
+      if (signedIn && signingIn) return '/';
+      return null;
+    },
     routes: [
       GoRoute(
+        path: '/sign-in',
+        builder: (context, state) => const SignInPage(),
+      ),
+      GoRoute(
         path: '/',
-        builder: (context, state) => const EditorPage(),
+        builder: (context, state) => const DashboardPage(),
+      ),
+      GoRoute(
+        path: '/editor/:id',
+        builder: (context, state) => EditorPage(
+          projectId: state.pathParameters['id'],
+        ),
       ),
     ],
   );

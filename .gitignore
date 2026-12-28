@@ -47,6 +47,13 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
+# Firebase emulator logs
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+pubsub-debug.log
+storage-debug.log
+
 # Secrets and local env
 .env
 .env.*

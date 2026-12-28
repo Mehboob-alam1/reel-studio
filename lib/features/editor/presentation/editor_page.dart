@@ -1,15 +1,20 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../app.dart';
 import '../../../core/config.dart';
+import '../../projects/project_store.dart';
 import '../data/export_client.dart';
 import '../data/video_source.dart';
 import '../domain/audio_clip.dart';
@@ -20,7 +25,9 @@ import '../domain/project.dart';
 import '../domain/text_clip.dart';
 
 class EditorPage extends ConsumerStatefulWidget {
-  const EditorPage({super.key});
+  const EditorPage({super.key, this.projectId});
+
+  final String? projectId;
 
   @override
   ConsumerState<EditorPage> createState() => _EditorPageState();
@@ -41,6 +48,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   double exportProgress = 0;
   String? jobId;
   String? exportError;
+  String projectName = 'Untitled reel';
+  bool loadingProject = false;
+  String saveState = '';
+  String? lastSaved;
+  Timer? autosave;
 
   MediaClip? get selectedVideo {
     for (final clip in project.video) {
@@ -56,6 +68,49 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   }
 
   void checkpoint() => history.push(project);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.projectId != null) {
+      loadingProject = true;
+      loadSaved();
+      autosave = Timer.periodic(const Duration(seconds: 4), (_) => saveIfNeeded());
+    }
+  }
+
+  Future<void> loadSaved() async {
+    try {
+      final loaded = await ProjectStore().load(widget.projectId!);
+      if (!mounted) return;
+      project = loaded.project;
+      projectName = loaded.name;
+      lastSaved = project.encode();
+      setState(() => loadingProject = false);
+      await showPlayhead();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        loadingProject = false;
+        exportError = '$error';
+      });
+    }
+  }
+
+  Future<void> saveIfNeeded() async {
+    final id = widget.projectId;
+    if (id == null || loadingProject) return;
+    final encoded = project.encode();
+    if (encoded == lastSaved) return;
+    setState(() => saveState = 'Saving…');
+    try {
+      await ProjectStore().save(id, projectName, project);
+      lastSaved = encoded;
+      if (mounted) setState(() => saveState = 'Saved');
+    } catch (error) {
+      if (mounted) setState(() => saveState = 'Save failed');
+    }
+  }
 
   void toast(String message) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -273,7 +328,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       exportProgress = 0;
       exportError = null;
     });
-    final client = ExportClient(apiBase: ref.read(apiBaseProvider));
+    final client = ExportClient(
+      apiBase: ref.read(apiBaseProvider),
+      authToken: await currentIdToken(),
+    );
     try {
       final started = await client.start(project);
       jobId = started.id;
@@ -316,21 +374,53 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   Future<void> cancelExport() async {
     final id = jobId;
     if (id == null) return;
-    await ExportClient(apiBase: ref.read(apiBaseProvider)).cancel(id);
+    await ExportClient(
+      apiBase: ref.read(apiBaseProvider),
+      authToken: await currentIdToken(),
+    ).cancel(id);
+  }
+
+  Future<String?> currentIdToken() async {
+    if (Firebase.apps.isEmpty) return null;
+    return FirebaseAuth.instance.currentUser?.getIdToken();
   }
 
   @override
   void dispose() {
+    autosave?.cancel();
+    if (widget.projectId != null) {
+      saveIfNeeded();
+    }
     player?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (loadingProject) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Reel Studio'),
+        leading: widget.projectId == null
+            ? null
+            : IconButton(
+                tooltip: 'Back to reels',
+                onPressed: () async {
+                  await saveIfNeeded();
+                  if (context.mounted) context.go('/');
+                },
+                icon: const Icon(Icons.arrow_back),
+              ),
+        title: Text(widget.projectId == null ? 'Reel Studio' : projectName),
         actions: [
+          if (saveState.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Center(child: Text(saveState)),
+            ),
           IconButton(
             tooltip: 'Undo',
             onPressed: history.canUndo ? undo : null,

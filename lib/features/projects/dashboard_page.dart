@@ -1,0 +1,133 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../auth/auth_repository.dart';
+import 'project_store.dart';
+
+class DashboardPage extends StatefulWidget {
+  const DashboardPage({super.key});
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
+  final auth = AuthRepository();
+  final store = ProjectStore();
+  String? error;
+
+  Future<void> _create() async {
+    try {
+      await store.ensureUserDoc();
+      final id = await store.create('Untitled reel');
+      if (mounted) context.go('/editor/$id');
+    } catch (err) {
+      setState(() => error = '$err');
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: const Text(
+          'This removes your projects, uploaded files, and sign-in.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await store.deleteAllMine();
+      await auth.deleteAccount();
+    } catch (err) {
+      setState(() => error = '$err');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = auth.currentUser?.email ?? 'Signed in';
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Your reels'),
+        actions: [
+          TextButton(
+            onPressed: () => auth.signOut(),
+            child: const Text('Sign out'),
+          ),
+          TextButton(
+            onPressed: _deleteAccount,
+            child: const Text('Delete account'),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _create,
+        icon: const Icon(Icons.add),
+        label: const Text('New reel'),
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(email),
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(error!, style: const TextStyle(color: Colors.redAccent)),
+            ),
+          Expanded(
+            child: StreamBuilder<List<SavedProject>>(
+              stream: store.watchMine(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Text('${snapshot.error}'));
+                }
+                if (!snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final items = snapshot.data!;
+                if (items.isEmpty) {
+                  return const Center(
+                    child: Text('No reels yet. Create one to start editing.'),
+                  );
+                }
+                return ListView.builder(
+                  itemCount: items.length,
+                  itemBuilder: (context, index) {
+                    final item = items[index];
+                    return ListTile(
+                      title: Text(item.name),
+                      subtitle: Text(
+                        item.updatedAt?.toLocal().toString() ?? 'Not saved yet',
+                      ),
+                      onTap: () => context.go('/editor/${item.id}'),
+                      trailing: IconButton(
+                        tooltip: 'Delete',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => store.deleteProject(item.id),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

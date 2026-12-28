@@ -7,6 +7,21 @@ Faceless short-video editor for Android, iOS, and web.
 - Flutter 3.47 or later
 - Python 3.12
 - FFmpeg and FFprobe on `PATH`
+- Firebase CLI for the local Auth, Firestore, and Storage emulators
+- JDK 25 or later is required by current Firestore emulator docs. This machine's Firebase CLI 14.23 started the emulator on JDK 23; upgrade Java if a newer CLI refuses to start.
+
+## Local emulators
+
+Reel Studio uses the demo project `demo-reel-studio`. That keeps emulator traffic off any live Firebase project.
+
+```bash
+firebase emulators:start --only auth,firestore,storage --project demo-reel-studio
+```
+
+Auth: `127.0.0.1:9099`  
+Firestore: `127.0.0.1:8081`  
+Storage: `127.0.0.1:9199`  
+Emulator UI: `http://127.0.0.1:4000`
 
 ## Server
 
@@ -15,10 +30,15 @@ cd server
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+export REEL_AUTH_REQUIRED=1
+export FIREBASE_PROJECT_ID=demo-reel-studio
+export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
 Health check: `curl http://localhost:8000/health`
+
+For editor-only local work without sign-in, set `REEL_AUTH_REQUIRED=0`. Do not use that on a public server.
 
 Docker:
 
@@ -35,17 +55,21 @@ flutter pub get
 flutter run -d chrome
 ```
 
+The app talks to the Firebase emulators by default (`USE_EMULATOR=true`).
+
 Phones need your machine address:
 
 ```bash
-flutter run --dart-define=API=http://192.168.1.10:8000
+flutter run --dart-define=API=http://192.168.1.10:8000 --dart-define=EMULATOR_HOST=192.168.1.10
 ```
 
-Android emulator: `http://10.0.2.2:8000`.
+Android emulator: API `http://10.0.2.2:8000`. The Firebase emulator host is mapped automatically.
 
 Local HTTP is enabled for development (`usesCleartextTraffic` on Android, `NSAllowsLocalNetworking` on iOS). Use HTTPS in production.
 
-The editor uses project JSON version 1. Export starts a job at `POST /jobs` and polls `GET /jobs/{id}`.
+The editor uses project JSON version 1. Export starts a job at `POST /jobs` and polls `GET /jobs/{id}`. Signed-in requests send a Firebase ID token.
+
+Google sign-in needs real OAuth client IDs. Sign in with Apple needs a paid Apple Developer capability and a full Xcode install. Email and password work against the Auth emulator.
 
 ## Tests
 
@@ -53,8 +77,10 @@ The editor uses project JSON version 1. Export starts a job at `POST /jobs` and 
 flutter analyze
 flutter test
 cd server && source .venv/bin/activate && pytest
+firebase emulators:exec --only auth,firestore,storage --project demo-reel-studio \
+  "cd server && FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 FIREBASE_PROJECT_ID=demo-reel-studio .venv/bin/pytest tests/test_rules.py"
 ```
 
 ## Secrets
 
-Copy `.env.example` when you add keys. Never put secret keys in the Flutter app or in git.
+Copy `.env.example` when you add keys. Never put secret keys in the Flutter app or in git. The Firebase Admin service account belongs only in server environment variables.
