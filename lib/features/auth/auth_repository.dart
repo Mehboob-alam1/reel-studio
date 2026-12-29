@@ -3,8 +3,28 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
-const googleClientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
-const googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
+import '../../core/firebase_bootstrap.dart';
+
+const _googleClientIdDefine = String.fromEnvironment('GOOGLE_CLIENT_ID');
+const _googleServerClientIdDefine = String.fromEnvironment(
+  'GOOGLE_SERVER_CLIENT_ID',
+);
+
+/// Web OAuth client created when Google sign-in was enabled on reel-studio-92d42.
+const liveGoogleClientId =
+    '845841250391-lv9s6mq244lelku5tflq6bso95ak5hfu.apps.googleusercontent.com';
+
+String get googleClientId {
+  if (_googleClientIdDefine.isNotEmpty) return _googleClientIdDefine;
+  if (useFirebaseEmulator) return '';
+  return liveGoogleClientId;
+}
+
+String get googleServerClientId {
+  if (_googleServerClientIdDefine.isNotEmpty) return _googleServerClientIdDefine;
+  if (useFirebaseEmulator) return '';
+  return liveGoogleClientId;
+}
 
 class AuthRepository {
   AuthRepository({FirebaseAuth? auth}) : _authOverride = auth;

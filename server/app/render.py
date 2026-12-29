@@ -137,6 +137,9 @@ def _run_job(job_id: str, project: Project, blobs: list[tuple[str, bytes]]) -> N
         url = render_project(project, blobs, job_id)
         if _cancelled(job_id):
             _set_job(job_id, status="cancelled", progress=0)
+            from .billing import refund_job
+
+            refund_job(job_id)
             return
         with _lock:
             job = _jobs[job_id]
@@ -154,6 +157,9 @@ def _run_job(job_id: str, project: Project, blobs: list[tuple[str, bytes]]) -> N
             _set_job(job_id, status="cancelled")
         else:
             _set_job(job_id, status="failed", error=str(error))
+        from .billing import refund_job
+
+        refund_job(job_id)
 
 
 def render_project(

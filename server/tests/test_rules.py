@@ -283,3 +283,59 @@ def test_templates_are_admin_writes_and_enabled_reads():
     db.collection("templates").document(disabled_id).delete()
     db.collection("users").document(user_uid).delete()
     db.collection("users").document(admin_uid).delete()
+
+
+def test_billing_docs_are_server_written_and_owner_read():
+    import firebase_admin
+    from firebase_admin import firestore
+
+    suffix = uuid.uuid4().hex[:8]
+    owner_uid, owner_token = _signup(f"bill-owner-{suffix}@example.com")
+    _, other_token = _signup(f"bill-other-{suffix}@example.com")
+    if not firebase_admin._apps:
+        from app.create_flow import _emulator_credential
+
+        firebase_admin.initialize_app(
+            _emulator_credential(),
+            {"projectId": PROJECT},
+        )
+    db = firestore.client()
+    db.collection("billing").document(owner_uid).set(
+        {"uid": owner_uid, "planId": "free", "credits": None, "limitsSet": False}
+    )
+    db.collection("plans").document("free").set(
+        {"id": "free", "name": "Free", "monthlyCredits": None, "limitsSet": False}
+    )
+    owner_url = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/billing/{owner_uid}"
+    )
+    status, _ = _request(owner_url, headers={"Authorization": f"Bearer {owner_token}"})
+    assert status == 200
+    status, _ = _request(owner_url, headers={"Authorization": f"Bearer {other_token}"})
+    assert status == 403
+    status, _ = _request(
+        owner_url,
+        method="PATCH",
+        data=json.dumps({"fields": {"credits": {"integerValue": "99"}}}).encode(),
+        headers={
+            "Authorization": f"Bearer {owner_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert status == 403
+    plan_url = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/plans/free"
+    )
+    status, _ = _request(plan_url, headers={"Authorization": f"Bearer {owner_token}"})
+    assert status == 200
+    status, _ = _request(
+        plan_url,
+        method="PATCH",
+        data=json.dumps({"fields": {"monthlyCredits": {"integerValue": "10"}}}).encode(),
+        headers={
+            "Authorization": f"Bearer {owner_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert status == 403
+    db.collection("billing").document(owner_uid).delete()

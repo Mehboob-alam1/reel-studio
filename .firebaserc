@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "demo-reel-studio"
+    "default": "reel-studio-92d42",
+    "demo": "demo-reel-studio"
   }
 }

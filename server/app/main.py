@@ -1,9 +1,19 @@
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .auth import auth_required, current_user
+from .billing import (
+    billing_status,
+    checkout_config,
+    handle_paddle_event,
+    handle_revenuecat_event,
+    list_plans,
+    portal_url,
+    verify_paddle_signature,
+    verify_revenuecat_auth,
+)
 from .cleanup import cleanup_renders, start_cleanup_loop
 from .create_flow import (
     audio_file,
@@ -206,6 +216,53 @@ def ai_stock_import(body: dict, uid: str = Depends(current_user)):
 @app.get("/ai/usage")
 def ai_usage(uid: str = Depends(current_user)):
     return {"items": usage_for(uid)}
+
+
+@app.get("/billing/plans")
+def billing_plans(uid: str = Depends(current_user)):
+    del uid
+    return list_plans()
+
+
+@app.get("/billing/me")
+def billing_me(uid: str = Depends(current_user)):
+    return billing_status(uid)
+
+
+@app.get("/billing/checkout")
+def billing_checkout(uid: str = Depends(current_user)):
+    return checkout_config(uid)
+
+
+@app.post("/billing/portal")
+def billing_portal(uid: str = Depends(current_user)):
+    return portal_url(uid)
+
+
+@app.post("/webhooks/paddle")
+async def paddle_webhook(request: Request):
+    import os
+
+    secret = os.getenv("PADDLE_WEBHOOK_SECRET", "")
+    raw = await request.body()
+    header = request.headers.get("Paddle-Signature", "")
+    if not verify_paddle_signature(raw, header, secret):
+        raise HTTPException(401, "Invalid Paddle signature")
+    import json
+
+    try:
+        payload = json.loads(raw.decode())
+    except json.JSONDecodeError as error:
+        raise HTTPException(400, "Webhook body must be JSON") from error
+    return handle_paddle_event(payload)
+
+
+@app.post("/webhooks/revenuecat")
+async def revenuecat_webhook(request: Request):
+    if not verify_revenuecat_auth(request.headers.get("Authorization")):
+        raise HTTPException(401, "Invalid RevenueCat authorization")
+    payload = await request.json()
+    return handle_revenuecat_event(payload)
 
 
 @app.get("/jobs/{job_id}/file")

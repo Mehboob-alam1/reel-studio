@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "845841250391",
+    "project_id": "reel-studio-92d42",
+    "storage_bucket": "reel-studio-92d42.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:845841250391:android:34790226848b7f33790b12",
+        "android_client_info": {
+          "package_name": "com.reelstudio.reel_studio"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "845841250391-jbpp09a8e7qmubd0l1h2d2l8d2ivtvk6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.reelstudio.reel_studio",
+            "certificate_hash": "cbe4054da7322c2d060c2e2510c869884a577ba3"
+          }
+        },
+        {
+          "client_id": "845841250391-lv9s6mq244lelku5tflq6bso95ak5hfu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBia2I_QeJz_lwmuP5ozjJaseGZqouH9Vg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "845841250391-lv9s6mq244lelku5tflq6bso95ak5hfu.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "845841250391-mhe0mo5hdkgef7mptep5fl0kim9da265.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.reelstudio.reelStudio"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

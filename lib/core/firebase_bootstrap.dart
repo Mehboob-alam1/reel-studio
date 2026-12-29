@@ -5,6 +5,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 
+import '../firebase_options.dart';
+
 const firebaseProjectId = String.fromEnvironment(
   'FIREBASE_PROJECT_ID',
   defaultValue: 'demo-reel-studio',
@@ -51,10 +53,7 @@ FirebaseOptions productionFirebaseOptions() {
   if (firebaseApiKey.isEmpty ||
       firebaseAppId.isEmpty ||
       firebaseMessagingSenderId.isEmpty) {
-    throw StateError(
-      'Production Firebase needs FIREBASE_API_KEY, FIREBASE_APP_ID, and '
-      'FIREBASE_MESSAGING_SENDER_ID dart-defines, or run with USE_EMULATOR=true.',
-    );
+    return DefaultFirebaseOptions.currentPlatform;
   }
   return FirebaseOptions(
     apiKey: firebaseApiKey,
@@ -65,7 +64,7 @@ FirebaseOptions productionFirebaseOptions() {
         ? '$firebaseProjectId.firebaseapp.com'
         : firebaseAuthDomain,
     storageBucket: firebaseStorageBucket.isEmpty
-        ? '$firebaseProjectId.appspot.com'
+        ? '$firebaseProjectId.firebasestorage.app'
         : firebaseStorageBucket,
   );
 }

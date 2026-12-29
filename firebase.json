@@ -6,11 +6,62 @@
   "storage": {
     "rules": "storage.rules"
   },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Reel Studio",
+        "supportEmail": "appo.matrix01@gmail.com",
+        "authorizedRedirectUris": [
+          "https://reel-studio-92d42.firebaseapp.com/__/auth/handler",
+          "http://localhost"
+        ]
+      }
+    }
+  },
   "emulators": {
-    "auth": { "port": 9099 },
-    "firestore": { "port": 8081 },
-    "storage": { "port": 9199 },
-    "ui": { "enabled": true, "port": 4000 },
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8081
+    },
+    "storage": {
+      "port": 9199
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4000
+    },
     "singleProjectMode": true
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "reel-studio-92d42",
+          "appId": "1:845841250391:android:34790226848b7f33790b12",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "reel-studio-92d42",
+          "appId": "1:845841250391:ios:db63af751f165809790b12",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "reel-studio-92d42",
+          "configurations": {
+            "android": "1:845841250391:android:34790226848b7f33790b12",
+            "ios": "1:845841250391:ios:db63af751f165809790b12",
+            "web": "1:845841250391:web:dc333b5da6481da1790b12"
+          }
+        }
+      }
+    }
   }
 }

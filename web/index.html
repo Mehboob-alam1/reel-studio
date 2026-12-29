@@ -19,6 +19,7 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Reel Studio — faceless short videos.">
+  <meta name="google-signin-client_id" content="845841250391-lv9s6mq244lelku5tflq6bso95ak5hfu.apps.googleusercontent.com">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -31,6 +32,30 @@
 
   <title>Reel Studio</title>
   <link rel="manifest" href="manifest.json">
+  <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+  <script>
+    window.reelOpenPaddleCheckout = function (token, priceId, sandbox, uid, email) {
+      return new Promise(function (resolve, reject) {
+        if (!window.Paddle) {
+          reject(new Error('Paddle.js did not load'));
+          return;
+        }
+        if (sandbox) {
+          Paddle.Environment.set('sandbox');
+        }
+        Paddle.Initialize({ token: token });
+        var options = {
+          items: [{ priceId: priceId, quantity: 1 }],
+          customData: { uid: uid }
+        };
+        if (email) {
+          options.customer = { email: email };
+        }
+        Paddle.Checkout.open(options);
+        resolve();
+      });
+    };
+  </script>
 </head>
 <body>
   <!--

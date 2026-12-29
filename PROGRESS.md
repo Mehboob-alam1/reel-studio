@@ -52,9 +52,16 @@
 - Admin can add, edit, and disable templates. Disabled templates stay hidden from other signed-in users.
 - No music files are bundled. Fonts remain SIL OFL Noto Sans and Noto Nastaliq Urdu.
 
+### Phase 4 — payments and credits
+- `COST_REPORT.md` records a measured local render and published AI prices. Live OpenAI, Railway, Paddle, and store fees were not measured.
+- Free and paid plans live in the database. Monthly credit limits stay unset, and the server does not deduct credits.
+- The Plans page shows the current plan and says limits are not set. Web upgrade and the billing portal need Paddle keys on the server.
+- Paddle and RevenueCat webhooks reject bad signatures or auth headers and ignore a repeated event id.
+- Failed or cancelled renders refund a credit charge when limits are set. Limits are not set yet, so no charge is made.
+- On iOS and Android the upgrade button does not open Paddle. Store in-app purchase is not configured in this build.
+
 ## Left
 
-- Phase 4: payments and credits
 - Phase 5: launch, monitoring, CI, store guides
 
 ## Known problems
@@ -64,16 +71,19 @@
 - Voice clips can be stored and rendered, but there is no voice recorder in the editor yet.
 - Word-level caption highlighting is rendered on export when word timings exist; the live preview shows the full caption.
 - Export jobs live in server memory and disappear if the process restarts. Redis is not installed, so there is no separate job queue yet.
-- Google sign-in needs real OAuth client IDs. On the web it also needs the Google button and `GOOGLE_CLIENT_ID`. It was not verified here.
+- Google sign-in is enabled on `reel-studio-92d42`. The live web sign-in page showed the Google button. A full Google account sign-in was not completed here.
 - Sign in with Apple is shown only on iOS and was not verified: Xcode is incomplete and the paid Apple capability is not set up.
 - iOS cannot be built on this machine: Xcode is incomplete.
 - Noto Nastaliq Urdu is bundled as a variable font; some FFmpeg builds may fall back to Noto Sans for Urdu captions.
 - Current Firestore emulator docs ask for JDK 25. This machine's Firebase CLI 14.23 started the emulator on JDK 23.
-- No live Firebase project is attached. Local work uses the demo project `demo-reel-studio`.
+- Live Firebase project `reel-studio-92d42` is connected for Auth and Firestore. Local app runs still default to the `demo-reel-studio` emulators. Cloud Storage is not created yet because the project is on the Spark plan, and Firebase Storage requires Blaze. The API still needs a server service account before it can verify live ID tokens.
 - Autosave re-uploads project files on each save. There is no background upload queue yet.
 - No OpenAI key is set, so live script drafting, AI speech, Whisper captions, and image generation were not run. The visuals step says generation needs `IMAGE_PROVIDER=openai` and `OPENAI_API_KEY`.
 - Wikimedia Commons connections from this machine were reset, so a live stock search returned “Stock search failed”. The licence filter is covered by tests with a mocked Commons response.
 - The Phase 3 browser check reached topic, scenes, and voice playback. Image upload and the caption step were not finished then because the file picker cannot be driven here and stock search could not reach Commons.
 - The Phase 3B browser check signed in, filtered the gallery, played a sample, opened Create from a template, reviewed scenes, spoke both scenes, showed the image-cost note, and used admin to disable and re-enable a template. Live AI image generation was not run.
 - `gpt-4o-mini-tts` and `whisper-1` are deprecated by OpenAI and scheduled to shut down in early 2027. Word timestamps still depend on `whisper-1` until a current model returns them.
-- Credits are not charged. Phase 4 must not set credit limits until a real cost-per-finished-video report exists.
+- Credits are not charged. A complete measured cost per finished video is still missing: live OpenAI, Railway hosting, and payment fees were not measured.
+- Paddle checkout and the billing portal were not run live because no Paddle keys are set.
+- Store in-app purchase is not configured. RevenueCat keys and store products are missing, and iOS cannot be built on this machine.
+- The Phase 4 browser check signed in, opened Plans, saw unset credit limits, and saw the missing Paddle key messages for upgrade and the billing portal.

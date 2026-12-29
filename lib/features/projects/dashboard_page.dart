@@ -63,6 +63,10 @@ class _DashboardPageState extends State<DashboardPage> {
         title: const Text('Your reels'),
         actions: [
           TextButton(
+            onPressed: () => context.go('/billing'),
+            child: const Text('Plans'),
+          ),
+          TextButton(
             onPressed: () => auth.signOut(),
             child: const Text('Sign out'),
           ),

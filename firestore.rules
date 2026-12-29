@@ -45,5 +45,23 @@ service cloud.firestore {
       allow read: if owns(resource.data.ownerId);
       allow write: if false;
     }
+
+    match /plans/{planId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /billing/{uid} {
+      allow read: if owns(uid);
+      allow write: if false;
+    }
+
+    match /billingEvents/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /creditCharges/{chargeId} {
+      allow read, write: if false;
+    }
   }
 }

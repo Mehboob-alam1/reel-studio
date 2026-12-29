@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'core/config.dart';
 import 'features/auth/auth_repository.dart';
 import 'features/auth/sign_in_page.dart';
+import 'features/billing/billing_page.dart';
 import 'features/create/create_page.dart';
 import 'features/editor/presentation/editor_page.dart';
 import 'features/projects/dashboard_page.dart';
@@ -70,6 +71,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/templates/admin',
         builder: (context, state) => const AdminTemplatesPage(),
+      ),
+      GoRoute(
+        path: '/billing',
+        builder: (context, state) => const BillingPage(),
       ),
       GoRoute(
         path: '/editor/:id',
