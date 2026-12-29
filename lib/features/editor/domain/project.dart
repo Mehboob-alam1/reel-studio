@@ -134,6 +134,11 @@ class Project {
               (value) => value.name == (item['transition'] as String? ?? 'cut'),
               orElse: () => TransitionType.cut,
             ),
+            source: item['source'] is Map
+                ? AssetSource.fromJson(
+                    Map<String, dynamic>.from(item['source'] as Map),
+                  )
+                : null,
           ),
       ],
       text: [

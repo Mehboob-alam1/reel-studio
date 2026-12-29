@@ -28,10 +28,21 @@ class TextWord(BaseModel):
     end: float = Field(gt=0)
 
 
+class AssetSource(BaseModel):
+    provider: str
+    url: str = ""
+    pageUrl: str = ""
+    author: str = ""
+    license: str = ""
+    licenseUrl: str = ""
+    title: str = ""
+
+
 class MediaClip(BaseModel):
     id: str = ""
     kind: Literal["video", "image"] = "video"
     file: int = Field(ge=0)
+    source: AssetSource | None = None
     timelineStart: float = Field(0, ge=0)
     duration: float = Field(gt=0)
     sourceStart: float = Field(0, ge=0)

@@ -64,5 +64,6 @@ storage-debug.log
 **/.pytest_cache/
 **/.venv/
 server/out/
+server/usage/
 server/.venv/
 *.egg-info/

@@ -545,6 +545,18 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                     ),
                   child: media,
                 ),
+                if (clip.source != null)
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        clip.source!.credit,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontSize: 11, color: Colors.white70),
+                      ),
+                    ),
+                  ),
                 if (caption != null)
                   Align(
                     alignment: caption.style.position == 'top'

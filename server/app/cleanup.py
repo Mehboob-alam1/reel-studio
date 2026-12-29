@@ -12,7 +12,7 @@ def cleanup_renders(directory: Path, max_age_seconds: int = MAX_AGE_SECONDS) -> 
         return 0
     cutoff = time.time() - max_age_seconds
     removed = 0
-    for path in directory.iterdir():
+    for path in directory.rglob("*"):
         if not path.is_file():
             continue
         if path.stat().st_mtime < cutoff:

@@ -152,3 +152,45 @@ def _resumable_upload(object_name: str, token: str, data: bytes) -> tuple[int, b
             "X-Goog-Upload-Offset": "0",
         },
     )
+
+
+def test_usage_logs_are_owner_read_only():
+    import firebase_admin
+    from firebase_admin import firestore
+
+    suffix = uuid.uuid4().hex[:8]
+    alice_uid, alice_token = _signup(f"alice-usage-{suffix}@example.com")
+    _, bob_token = _signup(f"bob-usage-{suffix}@example.com")
+    if not firebase_admin._apps:
+        from app.create_flow import _emulator_credential
+
+        firebase_admin.initialize_app(
+            _emulator_credential(),
+            {"projectId": PROJECT},
+        )
+    event_id = f"usage-{suffix}"
+    firestore.client().collection("usage").document(event_id).set(
+        {
+            "ownerId": alice_uid,
+            "kind": "script",
+            "provider": "local",
+            "estimatedUsd": 0,
+        }
+    )
+    doc = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/usage/{event_id}"
+    )
+    status, _ = _request(doc, headers={"Authorization": f"Bearer {alice_token}"})
+    assert status == 200
+    status, _ = _request(doc, headers={"Authorization": f"Bearer {bob_token}"})
+    assert status == 403
+    status, _ = _request(
+        doc,
+        method="PATCH",
+        data=json.dumps({"fields": {"ownerId": {"stringValue": alice_uid}}}).encode(),
+        headers={
+            "Authorization": f"Bearer {alice_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert status == 403

@@ -6,12 +6,59 @@ enum MediaKind { video, image }
 
 enum TransitionType { cut, fade, crossfade, slide }
 
+class AssetSource {
+  const AssetSource({
+    required this.provider,
+    this.url = '',
+    this.pageUrl = '',
+    this.author = '',
+    this.license = '',
+    this.licenseUrl = '',
+    this.title = '',
+  });
+
+  final String provider;
+  final String url;
+  final String pageUrl;
+  final String author;
+  final String license;
+  final String licenseUrl;
+  final String title;
+
+  String get credit {
+    final who = author.isEmpty ? provider : author;
+    final terms = license.isEmpty ? provider : license;
+    return '$who · $terms';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'provider': provider,
+        'url': url,
+        'pageUrl': pageUrl,
+        'author': author,
+        'license': license,
+        'licenseUrl': licenseUrl,
+        'title': title,
+      };
+
+  factory AssetSource.fromJson(Map<String, dynamic> json) => AssetSource(
+        provider: json['provider'] as String? ?? 'upload',
+        url: json['url'] as String? ?? '',
+        pageUrl: json['pageUrl'] as String? ?? '',
+        author: json['author'] as String? ?? '',
+        license: json['license'] as String? ?? '',
+        licenseUrl: json['licenseUrl'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+      );
+}
+
 class MediaClip {
   MediaClip({
     String? id,
     required this.file,
     required this.kind,
     required this.sourceLength,
+    this.source,
     this.timelineStart = 0,
     double? duration,
     this.sourceStart = 0,
@@ -32,6 +79,7 @@ class MediaClip {
   final XFile file;
   final MediaKind kind;
   final double sourceLength;
+  final AssetSource? source;
   double timelineStart;
   double duration;
   double sourceStart;
@@ -65,12 +113,14 @@ class MediaClip {
         flipV: flipV,
         volume: volume,
         transition: transition,
+        source: source,
       );
 
   MediaClip duplicate() => MediaClip(
         file: file,
         kind: kind,
         sourceLength: sourceLength,
+        source: source,
         timelineStart: timelineStart + duration,
         duration: duration,
         sourceStart: sourceStart,
@@ -102,5 +152,6 @@ class MediaClip {
         'flipV': flipV,
         'volume': volume,
         'transition': transition.name,
+        if (source != null) 'source': source!.toJson(),
       };
 }

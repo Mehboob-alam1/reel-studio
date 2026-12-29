@@ -30,9 +30,21 @@
 - Upload checks for file type, 200 MB size, and 10 minute source length
 - Per-user export rate limit and cleanup of renders older than 24 hours
 
+### Phase 3 — create flow
+- Create reel: topic or your own script, language, tone, and length
+- Local script provider splits your text into editable scenes. It does not invent new wording.
+- OpenAI script provider is wired behind `SCRIPT_PROVIDER=openai` and was tested with a mocked API response
+- Voice per scene with a voice choice and playback. On this Mac the default is the system `say` voice.
+- OpenAI speech is wired and was not called live because no API key is set
+- Captions get word times. The default timing is estimated from the script, not recognised from the audio.
+- Whisper word timestamps are wired behind `TRANSCRIPTION_PROVIDER=openai` and were not called live
+- Visuals can be a user upload or a Wikimedia Commons image whose licence allows commercial use. Author and licence are stored on the clip.
+- No music is bundled
+- Prompt moderation uses a local check, and OpenAI moderation when that provider is selected
+- Each script, voice, stock, and render call is logged for the signed-in user. Render dollar cost is left unset until a measured cost report exists.
+
 ## Left
 
-- Phase 3: AI script, voice, transcription, Create flow
 - Phase 3B: templates and AI visuals
 - Phase 4: payments and credits
 - Phase 5: launch, monitoring, CI, store guides
@@ -51,3 +63,7 @@
 - Current Firestore emulator docs ask for JDK 25. This machine's Firebase CLI 14.23 started the emulator on JDK 23.
 - No live Firebase project is attached. Local work uses the demo project `demo-reel-studio`.
 - Autosave re-uploads project files on each save. There is no background upload queue yet.
+- No OpenAI key is set, so live script drafting, AI speech, and Whisper captions were not run.
+- Wikimedia Commons connections from this machine were reset, so a live stock search returned “Stock search failed”. The licence filter is covered by tests with a mocked Commons response.
+- The browser check reached topic, scenes, and voice playback. Image upload and the caption step were not finished in the browser because the file picker cannot be driven here and stock search could not reach Commons.
+- `gpt-4o-mini-tts` and `whisper-1` are deprecated by OpenAI and scheduled to shut down in early 2027. Word timestamps still depend on `whisper-1` until a current model returns them.

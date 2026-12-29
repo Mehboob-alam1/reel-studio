@@ -1,10 +1,22 @@
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .auth import auth_required, current_user
 from .cleanup import cleanup_renders, start_cleanup_loop
+from .create_flow import (
+    audio_file,
+    caption_words,
+    check_ai_rate_limit,
+    draft_script,
+    import_stock,
+    list_voices,
+    search_stock,
+    speak,
+    status,
+    usage_for,
+)
 from .limits import check_rate_limit, read_and_validate_uploads
 from .render import OUT, cancel_job, get_job, job_file, render_sync, start_job
 
@@ -60,6 +72,93 @@ def job_status(job_id: str, uid: str = Depends(current_user)):
 @app.post("/jobs/{job_id}/cancel")
 def job_cancel(job_id: str, uid: str = Depends(current_user)):
     return cancel_job(job_id, uid)
+
+
+@app.get("/ai/status")
+def ai_status(uid: str = Depends(current_user)):
+    del uid
+    return status()
+
+
+@app.post("/ai/script")
+def ai_script(body: dict, uid: str = Depends(current_user)):
+    check_ai_rate_limit(uid)
+    text = str(body.get("text") or "")
+    language = str(body.get("language") or "English")[:40]
+    tone = str(body.get("tone") or "clear")[:40]
+    try:
+        target = float(body.get("targetSeconds") or 30)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "targetSeconds must be a number") from None
+    target = min(max(target, 10), 90)
+    if len(text) > 4000:
+        raise HTTPException(400, "Keep the topic under 4000 characters")
+    return draft_script(
+        text,
+        language=language,
+        tone=tone,
+        target_seconds=target,
+        uid=uid,
+    )
+
+
+@app.get("/ai/voices")
+def ai_voices(uid: str = Depends(current_user)):
+    del uid
+    return list_voices()
+
+
+@app.post("/ai/voice")
+def ai_voice(body: dict, uid: str = Depends(current_user)):
+    check_ai_rate_limit(uid)
+    text = str(body.get("text") or "")
+    if len(text) > 4000:
+        raise HTTPException(400, "Keep the spoken text under 4000 characters")
+    return speak(
+        text,
+        str(body.get("voice") or ""),
+        tone=str(body.get("tone") or "")[:200],
+        uid=uid,
+    )
+
+
+@app.get("/ai/audio/{audio_id}")
+def ai_audio(audio_id: str, key: str = Query(...)):
+    path = audio_file(audio_id, key)
+    return FileResponse(path, media_type="audio/mp4", filename=path.name)
+
+
+@app.post("/ai/captions")
+def ai_captions(body: dict, uid: str = Depends(current_user)):
+    check_ai_rate_limit(uid)
+    text = str(body.get("text") or "")
+    if len(text) > 4000:
+        raise HTTPException(400, "Keep the caption under 4000 characters")
+    try:
+        duration = float(body.get("duration") or 0)
+        start = float(body.get("timelineStart") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "duration must be a number") from None
+    if duration <= 0 or duration > 180:
+        raise HTTPException(400, "duration must be between 0 and 180 seconds")
+    return caption_words(text, duration, start)
+
+
+@app.get("/ai/stock")
+def ai_stock(q: str = Query(min_length=2, max_length=120), uid: str = Depends(current_user)):
+    check_ai_rate_limit(uid)
+    return search_stock(q)
+
+
+@app.post("/ai/stock/import")
+def ai_stock_import(body: dict, uid: str = Depends(current_user)):
+    check_ai_rate_limit(uid)
+    return import_stock(str(body.get("title") or ""), uid=uid)
+
+
+@app.get("/ai/usage")
+def ai_usage(uid: str = Depends(current_user)):
+    return {"items": usage_for(uid)}
 
 
 @app.get("/jobs/{job_id}/file")

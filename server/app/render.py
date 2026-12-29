@@ -115,6 +115,14 @@ def start_job(
         target=_run_job, args=(job_id, project, blobs), daemon=True
     )
     thread.start()
+    from .create_flow import log_render
+
+    log_render(
+        uid,
+        seconds=project.duration,
+        resolution=project.resolution,
+        ratio=project.ratio,
+    )
     return get_job(job_id, uid)
 
 
