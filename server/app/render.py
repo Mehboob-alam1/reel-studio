@@ -269,28 +269,54 @@ def _burn_text(
     for index, clip in enumerate(texts):
         if not clip.text.strip():
             continue
-        use_urdu = clip.style.font in {"Noto Nastaliq Urdu", "Noto Naskh Arabic"}
+        preset = clip.style.preset
+        use_urdu = preset == "rtl" or clip.style.font in {
+            "Noto Nastaliq Urdu",
+            "Noto Naskh Arabic",
+        }
         font_file = urdu_font if use_urdu else font
         font_opt = f":fontfile={font_file}" if font_file else ""
         color = clip.style.color.lstrip("#")
         start = clip.timelineStart
         end = clip.timelineStart + clip.duration
-        if clip.style.wordHighlight and clip.words:
+        size = int(clip.style.fontSize)
+        border = 3
+        position = clip.style.position
+        if preset == "punch":
+            size = min(120, int(size * 1.25))
+            position = "center"
+        elif preset == "banner":
+            position = "top"
+        elif preset == "outline":
+            border = 7
+        elif preset == "soft":
+            size = max(12, int(size * 0.8))
+        word_mode = preset in {"highlight", "karaoke", "stack"} or (
+            preset == "highlight" and clip.style.wordHighlight
+        )
+        if preset == "line":
+            word_mode = False
+        if word_mode and clip.words:
+            shown: list[str] = []
             for word in clip.words:
                 highlight = clip.style.highlightColor.lstrip("#")
+                label = word.text
+                if preset == "stack":
+                    shown.append(word.text)
+                    label = " ".join(shown)
                 filters.append(
                     "drawtext="
-                    f"text='{_escape_drawtext(word.text)}'{font_opt}:"
-                    f"fontsize={int(clip.style.fontSize)}:fontcolor=0x{highlight}:"
-                    f"borderw=3:x=(w-text_w)/2:y={_text_y(clip.style.position)}:"
+                    f"text='{_escape_drawtext(label)}'{font_opt}:"
+                    f"fontsize={size}:fontcolor=0x{highlight}:"
+                    f"borderw={border}:x=(w-text_w)/2:y={_text_y(position)}:"
                     f"enable='between(t,{word.start:.3f},{word.end:.3f})'"
                 )
         else:
             filters.append(
                 "drawtext="
                 f"text='{_escape_drawtext(clip.text)}'{font_opt}:"
-                f"fontsize={int(clip.style.fontSize)}:fontcolor=0x{color}:"
-                f"borderw=3:x=(w-text_w)/2:y={_text_y(clip.style.position)}:"
+                f"fontsize={size}:fontcolor=0x{color}:"
+                f"borderw={border}:x=(w-text_w)/2:y={_text_y(position)}:"
                 f"enable='between(t,{start:.3f},{end:.3f})'"
             )
     if not filters:

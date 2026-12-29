@@ -71,6 +71,7 @@ class MediaClip {
     this.flipV = false,
     this.volume = 1,
     this.transition = TransitionType.cut,
+    this.motion = 'none',
   })  : id = id ?? newId('clip'),
         duration = duration ??
             (kind == MediaKind.image ? 3 : sourceLength / speed);
@@ -92,6 +93,7 @@ class MediaClip {
   bool flipV;
   double volume;
   TransitionType transition;
+  String motion;
 
   double get sourceEnd =>
       kind == MediaKind.image ? sourceLength : sourceStart + duration * speed;
@@ -113,6 +115,7 @@ class MediaClip {
         flipV: flipV,
         volume: volume,
         transition: transition,
+        motion: motion,
         source: source,
       );
 
@@ -133,6 +136,7 @@ class MediaClip {
         flipV: flipV,
         volume: volume,
         transition: transition,
+        motion: motion,
       );
 
   Map<String, dynamic> toJson(int fileIndex) => {
@@ -152,6 +156,7 @@ class MediaClip {
         'flipV': flipV,
         'volume': volume,
         'transition': transition.name,
+        'motion': motion,
         if (source != null) 'source': source!.toJson(),
       };
 }

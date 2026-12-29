@@ -194,3 +194,92 @@ def test_usage_logs_are_owner_read_only():
         },
     )
     assert status == 403
+
+
+def test_templates_are_admin_writes_and_enabled_reads():
+    import firebase_admin
+    from firebase_admin import firestore
+
+    suffix = uuid.uuid4().hex[:8]
+    user_uid, user_token = _signup(f"user-tmpl-{suffix}@example.com")
+    admin_uid, admin_token = _signup(f"admin-tmpl-{suffix}@example.com")
+    if not firebase_admin._apps:
+        from app.create_flow import _emulator_credential
+
+        firebase_admin.initialize_app(
+            _emulator_credential(),
+            {"projectId": PROJECT},
+        )
+    db = firestore.client()
+    db.collection("users").document(user_uid).set({"email": "user@example.com"})
+    db.collection("users").document(admin_uid).set(
+        {"email": "admin@example.com", "admin": True}
+    )
+    enabled_id = f"enabled-{suffix}"
+    disabled_id = f"disabled-{suffix}"
+    db.collection("templates").document(enabled_id).set(
+        {"name": "Enabled", "niche": "Fun facts", "enabled": True}
+    )
+    db.collection("templates").document(disabled_id).set(
+        {"name": "Disabled", "niche": "Fun facts", "enabled": False}
+    )
+
+    enabled = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/templates/{enabled_id}"
+    )
+    disabled = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/templates/{disabled_id}"
+    )
+    status, _ = _request(enabled, headers={"Authorization": f"Bearer {user_token}"})
+    assert status == 200
+    status, _ = _request(disabled, headers={"Authorization": f"Bearer {user_token}"})
+    assert status == 403
+    status, _ = _request(disabled, headers={"Authorization": f"Bearer {admin_token}"})
+    assert status == 200
+
+    status, _ = _request(
+        enabled,
+        method="PATCH",
+        data=json.dumps({"fields": {"name": {"stringValue": "Hacked"}}}).encode(),
+        headers={
+            "Authorization": f"Bearer {user_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert status == 403
+    status, body = _request(
+        enabled,
+        method="PATCH",
+        data=json.dumps(
+            {
+                "fields": {
+                    "name": {"stringValue": "Edited"},
+                    "niche": {"stringValue": "Fun facts"},
+                    "enabled": {"booleanValue": True},
+                }
+            }
+        ).encode(),
+        headers={
+            "Authorization": f"Bearer {admin_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert status == 200, body
+
+    promote = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/users/{user_uid}"
+    )
+    status, _ = _request(
+        promote,
+        method="PATCH",
+        data=json.dumps({"fields": {"admin": {"booleanValue": True}}}).encode(),
+        headers={
+            "Authorization": f"Bearer {user_token}",
+            "Content-Type": "application/json",
+        },
+    )
+    assert status == 403
+    db.collection("templates").document(enabled_id).delete()
+    db.collection("templates").document(disabled_id).delete()
+    db.collection("users").document(user_uid).delete()
+    db.collection("users").document(admin_uid).delete()

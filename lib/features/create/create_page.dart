@@ -8,10 +8,12 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/config.dart';
 import '../editor/domain/audio_clip.dart';
+import '../editor/domain/caption_style.dart';
 import '../editor/domain/media_clip.dart';
 import '../editor/domain/project.dart';
 import '../editor/domain/text_clip.dart';
 import '../projects/project_store.dart';
+import '../templates/template_store.dart';
 import 'create_client.dart';
 
 class _SceneDraft {
@@ -31,7 +33,9 @@ class _SceneDraft {
 }
 
 class CreatePage extends StatefulWidget {
-  const CreatePage({super.key});
+  const CreatePage({super.key, this.templateId});
+
+  final String? templateId;
 
   @override
   State<CreatePage> createState() => _CreatePageState();
@@ -39,7 +43,9 @@ class CreatePage extends StatefulWidget {
 
 class _CreatePageState extends State<CreatePage> {
   final topic = TextEditingController();
+  final character = TextEditingController(text: 'the same person');
   final store = ProjectStore();
+  final templates = TemplateStore();
   final scenes = <_SceneDraft>[];
   int step = 0;
   String language = 'English';
@@ -53,10 +59,61 @@ class _CreatePageState extends State<CreatePage> {
   String? error;
   VideoPlayerController? preview;
   int? playingScene;
+  ReelTemplate? template;
+  String captionPreset = 'highlight';
+  String motion = 'none';
+  String transition = 'cut';
+  String ratio = '9:16';
+  Map<String, dynamic>? imageQuote;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.templateId;
+    if (id != null && id.isNotEmpty) {
+      _loadTemplate(id);
+    }
+  }
+
+  Future<void> _loadTemplate(String id) async {
+    try {
+      ReelTemplate? loaded;
+      try {
+        loaded = await templates.getById(id);
+      } catch (_) {
+        loaded = null;
+      }
+      if (loaded == null) {
+        final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+        final items = await templates.loadEnabled(
+          apiBase: apiBase,
+          authToken: token,
+        );
+        for (final item in items) {
+          if (item.id == id) loaded = item;
+        }
+      }
+      final chosen = loaded;
+      if (!mounted || chosen == null) return;
+      setState(() {
+        template = chosen;
+        topic.text =
+            '${chosen.scriptPrompt}\n\nStructure: ${chosen.scriptStructure}';
+        captionPreset = chosen.captionStyle;
+        motion = chosen.motion;
+        transition = chosen.transition;
+        ratio = chosen.aspectRatio;
+        targetSeconds = chosen.niche == 'Sleep stories' ? 60 : 30;
+      });
+    } catch (err) {
+      if (mounted) setState(() => error = '$err');
+    }
+  }
 
   @override
   void dispose() {
     topic.dispose();
+    character.dispose();
     preview?.dispose();
     super.dispose();
   }
@@ -111,6 +168,17 @@ class _CreatePageState extends State<CreatePage> {
       ];
       if (voiceChoices.isNotEmpty) {
         voiceId = voiceChoices.first['id'] as String? ?? '';
+      }
+      final wanted = template?.voice;
+      if (wanted != null &&
+          voiceChoices.any((voice) => voice['id'] == wanted)) {
+        voiceId = wanted;
+      }
+      final pacing = template?.pacingSeconds;
+      if (pacing != null) {
+        for (final scene in scenes) {
+          scene.duration = pacing;
+        }
       }
       step = 1;
     });
@@ -178,6 +246,103 @@ class _CreatePageState extends State<CreatePage> {
     });
   }
 
+  Future<void> _loadQuote() async {
+    await _run(() async {
+      final client = await _client();
+      imageQuote = await client.imageQuote(scenes.isEmpty ? 1 : scenes.length);
+    });
+  }
+
+  Future<bool> _confirmImageCost(int count) async {
+    final client = await _client();
+    final quote = await client.imageQuote(count);
+    imageQuote = quote;
+    if (!mounted) return false;
+    final ready = quote['ready'] == true;
+    final usd = quote['estimatedUsd'];
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Generate images?'),
+        content: Text(
+          ready
+              ? 'This will request $count image${count == 1 ? '' : 's'}. '
+                  'Estimated image output cost: \$${usd ?? 'unknown'}. '
+                  '${quote['note']}'
+              : '${quote['note']}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: ready ? () => Navigator.pop(context, true) : null,
+            child: const Text('Generate'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _generateScene(int index) async {
+    final ok = await _confirmImageCost(1);
+    if (!ok) return;
+    await _run(() async {
+      final client = await _client();
+      final generated = await client.generateImage(
+        scene: scenes[index].text,
+        character: character.text.trim().isEmpty
+            ? 'the same person'
+            : character.text.trim(),
+        artStyle: template?.artStylePrompt ?? 'Simple illustration, no text.',
+      );
+      final file = XFile.fromData(
+        generated.bytes,
+        name: 'scene-$index.png',
+        mimeType: generated.contentType,
+      );
+      scenes[index].image = file;
+      scenes[index].imageBytes = generated.bytes;
+      scenes[index].source = AssetSource(
+        provider: 'openai',
+        author: 'Reel Studio image model',
+        license: 'Generated for this project',
+        title: scenes[index].text,
+      );
+    });
+  }
+
+  Future<void> _generateAll() async {
+    final ok = await _confirmImageCost(scenes.length);
+    if (!ok) return;
+    await _run(() async {
+      final client = await _client();
+      for (var i = 0; i < scenes.length; i++) {
+        final generated = await client.generateImage(
+          scene: scenes[i].text,
+          character: character.text.trim().isEmpty
+              ? 'the same person'
+              : character.text.trim(),
+          artStyle: template?.artStylePrompt ?? 'Simple illustration, no text.',
+        );
+        scenes[i].image = XFile.fromData(
+          generated.bytes,
+          name: 'scene-$i.png',
+          mimeType: generated.contentType,
+        );
+        scenes[i].imageBytes = generated.bytes;
+        scenes[i].source = AssetSource(
+          provider: 'openai',
+          author: 'Reel Studio image model',
+          license: 'Generated for this project',
+          title: scenes[i].text,
+        );
+      }
+    });
+  }
+
   Future<void> _useStock(int index, Map<String, dynamic> hit) async {
     await _run(() async {
       final client = await _client();
@@ -233,6 +398,11 @@ class _CreatePageState extends State<CreatePage> {
             duration: duration,
             timelineStart: timeline,
             source: scene.source,
+            motion: motion,
+            transition: TransitionType.values.firstWhere(
+              (value) => value.name == transition,
+              orElse: () => TransitionType.cut,
+            ),
           ),
         );
         if (scene.audioBytes != null) {
@@ -255,6 +425,7 @@ class _CreatePageState extends State<CreatePage> {
             text: scene.text,
             timelineStart: timeline,
             duration: duration,
+            style: CaptionStyle(preset: captionPreset),
             words: [
               for (final word in scene.words)
                 TextWord(
@@ -267,7 +438,12 @@ class _CreatePageState extends State<CreatePage> {
         );
         timeline += duration;
       }
-      final project = Project(video: video, voice: voice, text: text);
+      final project = Project(
+        ratio: ratio,
+        video: video,
+        voice: voice,
+        text: text,
+      );
       await store.ensureUserDoc();
       final id = await store.create(topic.text.trim().isEmpty ? 'Created reel' : topic.text.trim());
       await store.save(id, topic.text.trim().isEmpty ? 'Created reel' : topic.text.trim(), project);
@@ -311,6 +487,14 @@ class _CreatePageState extends State<CreatePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (template != null) ...[
+          Text('Template: ${template!.name}'),
+          Text('${template!.niche} · ${template!.style}'),
+          Text(
+            'Music mood: ${template!.musicMood}. No music file is included; add a track you have rights to in the editor.',
+          ),
+          const SizedBox(height: 12),
+        ],
         TextField(
           controller: topic,
           minLines: 3,
@@ -370,6 +554,10 @@ class _CreatePageState extends State<CreatePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(scriptNote),
+        const SizedBox(height: 8),
+        const Text(
+          'Review and edit the script before generating images. Image cost is shown on the visuals step, before any image is requested.',
+        ),
         const SizedBox(height: 12),
         for (var i = 0; i < scenes.length; i++)
           Padding(
@@ -468,7 +656,27 @@ class _CreatePageState extends State<CreatePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Use your own image, or a Wikimedia Commons file whose licence allows commercial use. The author and licence are stored with the clip. No music is included; add a track you have rights to in the editor.',
+          'Use your own image, a licensed Wikimedia Commons file, or generate one image per scene. The author and licence are stored with the clip. No music is included; add a track you have rights to in the editor.',
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: character,
+          decoration: const InputDecoration(
+            labelText: 'Character to keep consistent',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: busy ? null : _loadQuote,
+          child: const Text('Show image cost'),
+        ),
+        if (imageQuote != null) Text(imageQuote!['note'] as String? ?? ''),
+        if (imageQuote != null && imageQuote!['estimatedUsd'] != null)
+          Text('Estimated output cost: \$${imageQuote!['estimatedUsd']}'),
+        FilledButton(
+          onPressed: busy ? null : _generateAll,
+          child: const Text('Generate images for every scene'),
         ),
         const SizedBox(height: 12),
         for (var i = 0; i < scenes.length; i++) _visualScene(i),
@@ -508,6 +716,12 @@ class _CreatePageState extends State<CreatePage> {
               onPressed: busy ? null : () => _pickImage(index),
               child: const Text('Upload image'),
             ),
+            TextButton(
+              onPressed: busy ? null : () => _generateScene(index),
+              child: Text(
+                scene.imageBytes == null ? 'Generate image' : 'Regenerate image',
+              ),
+            ),
             TextField(
               decoration: const InputDecoration(labelText: 'Search free images'),
               onChanged: (value) => scene.stockQuery = value,
@@ -534,6 +748,19 @@ class _CreatePageState extends State<CreatePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text('Edit the words and their times. Times are seconds from the start of the scene.'),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: captionPresets.containsKey(captionPreset)
+              ? captionPreset
+              : 'highlight',
+          decoration: const InputDecoration(labelText: 'Caption style'),
+          items: [
+            for (final entry in captionPresets.entries)
+              DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+          ],
+          onChanged: (value) =>
+              setState(() => captionPreset = value ?? captionPreset),
+        ),
         const SizedBox(height: 12),
         for (var i = 0; i < scenes.length; i++) ...[
           Text('Scene ${i + 1}', style: Theme.of(context).textTheme.titleMedium),

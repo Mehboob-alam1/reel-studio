@@ -18,16 +18,12 @@ def _ensure_admin() -> None:
     project_id = os.getenv("FIREBASE_PROJECT_ID")
     if not project_id:
         raise HTTPException(503, "Authentication is not configured")
-    import firebase_admin
-    from firebase_admin import credentials
+    from .create_flow import ensure_firebase_app
 
-    if not firebase_admin._apps:
-        cred_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-        options = {"projectId": project_id}
-        if cred_path:
-            firebase_admin.initialize_app(credentials.Certificate(cred_path), options)
-        else:
-            firebase_admin.initialize_app(options=options)
+    try:
+        ensure_firebase_app()
+    except Exception as error:
+        raise HTTPException(503, "Authentication is not configured") from error
     _initialized = True
 
 

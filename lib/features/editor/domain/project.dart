@@ -134,6 +134,7 @@ class Project {
               (value) => value.name == (item['transition'] as String? ?? 'cut'),
               orElse: () => TransitionType.cut,
             ),
+            motion: item['motion'] as String? ?? 'none',
             source: item['source'] is Map
                 ? AssetSource.fromJson(
                     Map<String, dynamic>.from(item['source'] as Map),

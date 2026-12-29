@@ -81,6 +81,28 @@ class CreateClient {
     );
   }
 
+  Future<Map<String, dynamic>> imageQuote(int count) {
+    return _get('/ai/images/quote?count=$count');
+  }
+
+  Future<({Uint8List bytes, String contentType, double? estimatedUsd})>
+      generateImage({
+    required String scene,
+    required String character,
+    required String artStyle,
+  }) async {
+    final body = await _post('/ai/images', {
+      'scene': scene,
+      'character': character,
+      'artStyle': artStyle,
+    });
+    return (
+      bytes: base64Decode(body['dataBase64'] as String),
+      contentType: body['contentType'] as String? ?? 'image/png',
+      estimatedUsd: (body['estimatedUsd'] as num?)?.toDouble(),
+    );
+  }
+
   Future<Uint8List> audioBytes(String audioUrl) async {
     final response = await _client.get(Uri.parse('$apiBase$audioUrl'));
     if (response.statusCode != 200) {

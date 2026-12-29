@@ -61,9 +61,12 @@ class ProjectStore {
   Future<void> ensureUserDoc() async {
     final user = _auth.currentUser;
     if (user == null) return;
-    await _firestore.collection('users').doc(user.uid).set({
+    final ref = _firestore.collection('users').doc(user.uid);
+    final existing = await ref.get();
+    await ref.set({
       'email': user.email,
       'updatedAt': FieldValue.serverTimestamp(),
+      if (!existing.exists) 'admin': false,
     }, SetOptions(merge: true));
   }
 

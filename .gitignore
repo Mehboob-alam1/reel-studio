@@ -65,5 +65,8 @@ storage-debug.log
 **/.venv/
 server/out/
 server/usage/
+server/samples/*.png
+server/samples/*.aiff
+server/samples/*.wav
 server/.venv/
 *.egg-info/

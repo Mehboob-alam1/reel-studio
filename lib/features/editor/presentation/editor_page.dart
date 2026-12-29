@@ -627,6 +627,16 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             ],
             onChanged: (value) => setState(() => video.transition = value!),
           ),
+          if (video.kind == MediaKind.image)
+            DropdownButton<String>(
+              value: video.motion,
+              items: const [
+                DropdownMenuItem(value: 'none', child: Text('No motion')),
+                DropdownMenuItem(value: 'zoom', child: Text('Slow zoom')),
+                DropdownMenuItem(value: 'pan', child: Text('Pan')),
+              ],
+              onChanged: (value) => setState(() => video.motion = value ?? 'none'),
+            ),
           Wrap(
             children: [
               TextButton(
@@ -649,6 +659,18 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             initialValue: text.text,
             decoration: const InputDecoration(labelText: 'Caption'),
             onChanged: (value) => setState(() => text!.text = value),
+          ),
+          DropdownButton<String>(
+            value: captionPresets.containsKey(text.style.preset)
+                ? text.style.preset
+                : 'highlight',
+            items: [
+              for (final entry in captionPresets.entries)
+                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+            ],
+            onChanged: (preset) => setState(
+              () => text!.style = text.style.copyWith(preset: preset),
+            ),
           ),
           DropdownButton<String>(
             value: text.style.font,

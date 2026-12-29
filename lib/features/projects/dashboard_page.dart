@@ -77,6 +77,13 @@ class _DashboardPageState extends State<DashboardPage> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           FloatingActionButton.extended(
+            heroTag: 'templates',
+            onPressed: () => context.go('/templates'),
+            icon: const Icon(Icons.video_library_outlined),
+            label: const Text('Templates'),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
             heroTag: 'create',
             onPressed: () => context.go('/create'),
             icon: const Icon(Icons.auto_awesome),

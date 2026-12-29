@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
@@ -69,14 +70,21 @@ FirebaseOptions productionFirebaseOptions() {
   );
 }
 
+bool _emulatorsConnected = false;
+
 Future<void> bootstrapFirebase() async {
-  if (Firebase.apps.isNotEmpty) return;
-  await Firebase.initializeApp(
-    options: useFirebaseEmulator
-        ? demoFirebaseOptions()
-        : productionFirebaseOptions(),
-  );
-  if (!useFirebaseEmulator) return;
+  if (useFirebaseEmulator) {
+    // Reconnect Auth to the emulator before a persisted user is restored.
+    FirebaseAuthPlatform.persistWebEmulatorOrigin = true;
+  }
+  if (Firebase.apps.isEmpty) {
+    await Firebase.initializeApp(
+      options: useFirebaseEmulator
+          ? demoFirebaseOptions()
+          : productionFirebaseOptions(),
+    );
+  }
+  if (!useFirebaseEmulator || _emulatorsConnected) return;
   final host = emulatorHost();
   FirebaseFirestore.instance.settings = const Settings(
     persistenceEnabled: false,
@@ -85,4 +93,5 @@ Future<void> bootstrapFirebase() async {
   await FirebaseAuth.instance.useAuthEmulator(host, 9099);
   FirebaseFirestore.instance.useFirestoreEmulator(host, 8081);
   await FirebaseStorage.instance.useStorageEmulator(host, 9199);
+  _emulatorsConnected = true;
 }

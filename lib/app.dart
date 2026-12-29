@@ -10,6 +10,8 @@ import 'features/auth/sign_in_page.dart';
 import 'features/create/create_page.dart';
 import 'features/editor/presentation/editor_page.dart';
 import 'features/projects/dashboard_page.dart';
+import 'features/templates/admin_page.dart';
+import 'features/templates/gallery_page.dart';
 
 final apiBaseProvider = Provider<String>((ref) => apiBase);
 
@@ -57,7 +59,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/create',
-        builder: (context, state) => const CreatePage(),
+        builder: (context, state) => CreatePage(
+          templateId: state.uri.queryParameters['template'],
+        ),
+      ),
+      GoRoute(
+        path: '/templates',
+        builder: (context, state) => const GalleryPage(),
+      ),
+      GoRoute(
+        path: '/templates/admin',
+        builder: (context, state) => const AdminTemplatesPage(),
       ),
       GoRoute(
         path: '/editor/:id',

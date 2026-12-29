@@ -43,6 +43,8 @@ void main() {
     final restored = Project.fromJson(json, files: project.collectFiles());
     expect(restored.video, hasLength(1));
     expect(restored.video.first.transition, TransitionType.crossfade);
+    expect(restored.video.first.motion, 'none');
+    expect(restored.text.first.style.preset, 'highlight');
     expect(restored.text.first.text, 'سلام');
     expect(restored.music.first.loop, isTrue);
     expect(restored.duration, 4);

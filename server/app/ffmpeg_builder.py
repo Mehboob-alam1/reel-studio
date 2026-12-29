@@ -52,6 +52,22 @@ def clip_filter(clip: MediaClip, width: int, height: int) -> str:
         "fps=30",
         "format=yuv420p",
     ]
+    if clip.kind == "image" and clip.motion in {"zoom", "pan"}:
+        frames = max(1, int(round(clip.duration * 30)))
+        if clip.motion == "zoom":
+            parts.append(
+                "zoompan="
+                f"z='min(1+0.12*on/{frames},1.12)':"
+                "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                f"d=1:s={width}x{height}:fps=30"
+            )
+        else:
+            parts.append(
+                "zoompan="
+                "z='1.08':"
+                f"x='(iw-iw/zoom)*on/{frames}':y='ih/2-(ih/zoom/2)':"
+                f"d=1:s={width}x{height}:fps=30"
+            )
     return ",".join(parts)
 
 

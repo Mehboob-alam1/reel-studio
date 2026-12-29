@@ -75,6 +75,20 @@ Google sign-in needs real OAuth client IDs. Sign in with Apple needs a paid Appl
 
 Signed-in users can open **Create reel**. The server splits your own text into scenes unless `SCRIPT_PROVIDER=openai` and `OPENAI_API_KEY` are set. On this Mac the default voice is the system `say` command. OpenAI speech and Whisper word timestamps need a server key and are not the default. Captions from `TRANSCRIPTION_PROVIDER=align` are estimated from the script, not recognised from the audio. Stock images come from Wikimedia Commons and are kept only when the licence allows commercial use. Each AI call and render is logged for the signed-in user.
 
+## Templates
+
+Templates live in Firestore, not in the app code. After the emulator is running:
+
+```bash
+cd server
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_PROJECT_ID=demo-reel-studio .venv/bin/python render_samples.py
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 FIREBASE_PROJECT_ID=demo-reel-studio .venv/bin/python seed_templates.py
+```
+
+Set `REEL_ADMIN_EMAIL` and `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` before seeding if that account should edit templates. The gallery lists enabled templates from `GET /templates`, which reads Firestore. Sample videos are served by the API from `server/samples`. Image generation needs `IMAGE_PROVIDER=openai` and `OPENAI_API_KEY` on the server. The app shows an estimated output cost before generating. Credits are not charged yet.
+
+The API process needs `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081` so `GET /templates` reads the same Firestore data.
+
 ## Tests
 
 ```bash

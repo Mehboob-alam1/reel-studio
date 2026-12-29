@@ -6,6 +6,7 @@ class CaptionStyle {
     this.position = 'bottom',
     this.fontSize = 48,
     this.wordHighlight = true,
+    this.preset = 'highlight',
   });
 
   final String font;
@@ -14,6 +15,7 @@ class CaptionStyle {
   final String position;
   final double fontSize;
   final bool wordHighlight;
+  final String preset;
 
   CaptionStyle copyWith({
     String? font,
@@ -22,6 +24,7 @@ class CaptionStyle {
     String? position,
     double? fontSize,
     bool? wordHighlight,
+    String? preset,
   }) =>
       CaptionStyle(
         font: font ?? this.font,
@@ -30,6 +33,7 @@ class CaptionStyle {
         position: position ?? this.position,
         fontSize: fontSize ?? this.fontSize,
         wordHighlight: wordHighlight ?? this.wordHighlight,
+        preset: preset ?? this.preset,
       );
 
   Map<String, dynamic> toJson() => {
@@ -39,6 +43,7 @@ class CaptionStyle {
         'position': position,
         'fontSize': fontSize,
         'wordHighlight': wordHighlight,
+        'preset': preset,
       };
 
   factory CaptionStyle.fromJson(Map<String, dynamic>? json) {
@@ -50,9 +55,24 @@ class CaptionStyle {
       position: json['position'] as String? ?? 'bottom',
       fontSize: (json['fontSize'] as num?)?.toDouble() ?? 48,
       wordHighlight: json['wordHighlight'] as bool? ?? true,
+      preset: captionPresets.containsKey(json['preset'])
+          ? json['preset'] as String
+          : 'highlight',
     );
   }
 }
+
+const captionPresets = <String, String>{
+  'highlight': 'Highlight',
+  'line': 'Full line',
+  'stack': 'Stack',
+  'karaoke': 'Karaoke',
+  'punch': 'Punch',
+  'banner': 'Banner',
+  'outline': 'Outline',
+  'soft': 'Soft',
+  'rtl': 'Right to left',
+};
 
 const captionFonts = ['Noto Sans', 'Noto Nastaliq Urdu', 'Noto Naskh Arabic'];
 const captionPositions = ['top', 'center', 'bottom'];

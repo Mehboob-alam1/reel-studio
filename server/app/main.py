@@ -19,6 +19,13 @@ from .create_flow import (
 )
 from .limits import check_rate_limit, read_and_validate_uploads
 from .render import OUT, cancel_job, get_job, job_file, render_sync, start_job
+from .templates import (
+    consistency_prompt,
+    generate_image,
+    image_quote,
+    list_stored_templates,
+    sample_path,
+)
 
 app = FastAPI(title="Reel Studio")
 app.add_middleware(
@@ -72,6 +79,46 @@ def job_status(job_id: str, uid: str = Depends(current_user)):
 @app.post("/jobs/{job_id}/cancel")
 def job_cancel(job_id: str, uid: str = Depends(current_user)):
     return cancel_job(job_id, uid)
+
+
+@app.get("/templates")
+def list_templates(uid: str = Depends(current_user)):
+    del uid
+    items = list_stored_templates()
+    return {
+        "items": items,
+        "source": "firestore",
+        "note": None
+        if items
+        else "No enabled templates are in Firestore. Seed the starter set, then reload.",
+    }
+
+
+@app.get("/templates/{template_id}/sample")
+def template_sample(template_id: str):
+    path = sample_path(template_id)
+    if not path.is_file():
+        raise HTTPException(404, "Sample video is not rendered yet")
+    return FileResponse(path, media_type="video/mp4", filename=path.name)
+
+
+@app.get("/ai/images/quote")
+def ai_image_quote(count: int = Query(ge=1, le=12), uid: str = Depends(current_user)):
+    del uid
+    return image_quote(count)
+
+
+@app.post("/ai/images")
+def ai_image(body: dict, uid: str = Depends(current_user)):
+    check_ai_rate_limit(uid)
+    prompt = consistency_prompt(
+        art_style=str(body.get("artStyle") or "Simple illustration, no text."),
+        character=str(body.get("character") or "the same person"),
+        scene=str(body.get("scene") or ""),
+    )
+    if not str(body.get("scene") or "").strip():
+        raise HTTPException(400, "Describe the scene first")
+    return generate_image(prompt, uid=uid)
 
 
 @app.get("/ai/status")

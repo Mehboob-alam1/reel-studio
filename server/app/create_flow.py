@@ -657,17 +657,9 @@ def _try_firestore(record: dict) -> None:
     if not os.getenv("FIREBASE_PROJECT_ID"):
         return
     try:
-        import firebase_admin
         from firebase_admin import firestore
 
-        if not firebase_admin._apps:
-            options = {"projectId": os.environ["FIREBASE_PROJECT_ID"]}
-            if os.getenv("FIRESTORE_EMULATOR_HOST") and not os.getenv(
-                "GOOGLE_APPLICATION_CREDENTIALS"
-            ):
-                firebase_admin.initialize_app(_emulator_credential(), options)
-            else:
-                firebase_admin.initialize_app(options=options)
+        ensure_firebase_app()
         firestore.client().collection("usage").add(
             {
                 "ownerId": record["uid"],
@@ -701,6 +693,30 @@ def _emulator_credential():
             return _EmulatorCredential().get_credential()
 
     return _Credential()
+
+
+def ensure_firebase_app() -> None:
+    """Start the Admin SDK once, using emulator credentials when no service account is set."""
+    import firebase_admin
+
+    if firebase_admin._apps:
+        return
+    project_id = os.getenv("FIREBASE_PROJECT_ID")
+    if not project_id:
+        raise RuntimeError("FIREBASE_PROJECT_ID is required")
+    options = {"projectId": project_id}
+    cred_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    emulator = os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv(
+        "FIREBASE_AUTH_EMULATOR_HOST"
+    )
+    if cred_path:
+        from firebase_admin import credentials
+
+        firebase_admin.initialize_app(credentials.Certificate(cred_path), options)
+    elif emulator:
+        firebase_admin.initialize_app(_emulator_credential(), options)
+    else:
+        firebase_admin.initialize_app(options=options)
 
 
 def _usage_path() -> Path:

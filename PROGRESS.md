@@ -43,9 +43,17 @@
 - Prompt moderation uses a local check, and OpenAI moderation when that provider is selected
 - Each script, voice, stock, and render call is logged for the signed-in user. Render dollar cost is left unset until a measured cost report exists.
 
+### Phase 3B — templates and AI visuals
+- Twelve starter templates live in Firestore: name, niche, script prompt and structure, art style, voice, caption style, music mood, pacing, transition, motion, and aspect ratio
+- Gallery filters by niche and plays a sample video made with this project's drawings, system voice, and FFmpeg pipeline. Those samples are not AI images.
+- Use template opens Create with the script prompt, voice, caption style, motion, transition, ratio, and pacing filled in
+- Nine original caption styles, plus slow zoom or pan on still images
+- One image per scene is behind an image provider. The app shows the estimated output cost and asks before generating. A single scene can be regenerated.
+- Admin can add, edit, and disable templates. Disabled templates stay hidden from other signed-in users.
+- No music files are bundled. Fonts remain SIL OFL Noto Sans and Noto Nastaliq Urdu.
+
 ## Left
 
-- Phase 3B: templates and AI visuals
 - Phase 4: payments and credits
 - Phase 5: launch, monitoring, CI, store guides
 
@@ -63,7 +71,9 @@
 - Current Firestore emulator docs ask for JDK 25. This machine's Firebase CLI 14.23 started the emulator on JDK 23.
 - No live Firebase project is attached. Local work uses the demo project `demo-reel-studio`.
 - Autosave re-uploads project files on each save. There is no background upload queue yet.
-- No OpenAI key is set, so live script drafting, AI speech, and Whisper captions were not run.
+- No OpenAI key is set, so live script drafting, AI speech, Whisper captions, and image generation were not run. The visuals step says generation needs `IMAGE_PROVIDER=openai` and `OPENAI_API_KEY`.
 - Wikimedia Commons connections from this machine were reset, so a live stock search returned “Stock search failed”. The licence filter is covered by tests with a mocked Commons response.
-- The browser check reached topic, scenes, and voice playback. Image upload and the caption step were not finished in the browser because the file picker cannot be driven here and stock search could not reach Commons.
+- The Phase 3 browser check reached topic, scenes, and voice playback. Image upload and the caption step were not finished then because the file picker cannot be driven here and stock search could not reach Commons.
+- The Phase 3B browser check signed in, filtered the gallery, played a sample, opened Create from a template, reviewed scenes, spoke both scenes, showed the image-cost note, and used admin to disable and re-enable a template. Live AI image generation was not run.
 - `gpt-4o-mini-tts` and `whisper-1` are deprecated by OpenAI and scheduled to shut down in early 2027. Word timestamps still depend on `whisper-1` until a current model returns them.
+- Credits are not charged. Phase 4 must not set credit limits until a real cost-per-finished-video report exists.

@@ -13,6 +13,19 @@ def output_size(ratio: str, resolution: str) -> tuple[int, int]:
     return int(base[0] * scale), int(base[1] * scale)
 
 
+CAPTION_PRESETS = (
+    "highlight",
+    "line",
+    "stack",
+    "karaoke",
+    "punch",
+    "banner",
+    "outline",
+    "soft",
+    "rtl",
+)
+
+
 class CaptionStyle(BaseModel):
     font: str = "Noto Sans"
     color: str = "#FFFFFF"
@@ -20,6 +33,14 @@ class CaptionStyle(BaseModel):
     position: Literal["top", "center", "bottom"] = "bottom"
     fontSize: float = Field(48, ge=12, le=120)
     wordHighlight: bool = True
+    preset: str = "highlight"
+
+    @field_validator("preset")
+    @classmethod
+    def preset_supported(cls, value: str) -> str:
+        if value not in CAPTION_PRESETS:
+            raise ValueError(f"unsupported caption preset: {value}")
+        return value
 
 
 class TextWord(BaseModel):
@@ -56,6 +77,7 @@ class MediaClip(BaseModel):
     flipV: bool = False
     volume: float = Field(1, ge=0, le=2)
     transition: Literal["cut", "fade", "crossfade", "slide"] = "cut"
+    motion: Literal["none", "zoom", "pan"] = "none"
 
     @field_validator("rotate")
     @classmethod
