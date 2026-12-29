@@ -1,0 +1,68 @@
+# Deploy Reel Studio
+
+These are the steps to deploy. Nothing in this file means a production deploy has already happened. Do not put secret keys in the Flutter app or in git.
+
+## Web — Firebase Hosting
+
+`firebase.json` serves `build/web` and rewrites app routes to `index.html`. Source maps are ignored.
+
+```bash
+flutter build web --dart-define=USE_EMULATOR=false --dart-define=API=https://YOUR-API-HOST
+firebase deploy --only hosting --project reel-studio-92d42
+```
+
+This has not been deployed. The live project is `reel-studio-92d42`.
+
+## API — Railway
+
+Create a Railway service from the `server` directory. Railway looks for `Dockerfile`. The container listens on `0.0.0.0` and on Railway's `PORT` variable.
+
+Set these on the service, not in git:
+
+- `REEL_AUTH_REQUIRED=1`
+- `FIREBASE_PROJECT_ID=reel-studio-92d42`
+- `GOOGLE_APPLICATION_CREDENTIALS` pointing at the Admin service account JSON stored as a Railway secret
+- `SENTRY_DSN` only if you have a Sentry project
+- Paddle, RevenueCat, and OpenAI keys only when those services are actually configured
+
+Generate a public domain, then point the Flutter `API` dart-define at that HTTPS URL.
+
+The Admin service account has not been created in this repo. Live ID-token checks will fail until that secret is set.
+
+## Worker
+
+There is no separate render worker yet. Jobs run inside the API process and disappear if that process restarts. Redis is not installed, and `REDIS_URL` is unused. Do not deploy a second Railway service and call it a worker until that queue exists.
+
+## Android — Google Play
+
+```bash
+flutter build appbundle --dart-define=USE_EMULATOR=false --dart-define=API=https://YOUR-API-HOST
+```
+
+Upload `build/app/outputs/bundle/release/app-release.aab` in Play Console. Digital subscriptions must use Google Play Billing. Store products are not configured, and this machine has not uploaded a Play release. The release build is still signed with the debug key.
+
+## iOS — App Store
+
+```bash
+flutter build ipa --dart-define=USE_EMULATOR=false --dart-define=API=https://YOUR-API-HOST
+```
+
+This machine cannot build iOS: Xcode is incomplete. Digital unlocks must use In-App Purchase. Sign in with Apple and store products are not set up.
+
+## Backups
+
+Firestore scheduled backups need the Blaze plan. `reel-studio-92d42` is still on Spark, so no backup schedule has been created.
+
+After Blaze is enabled:
+
+```bash
+./scripts/create_firestore_backup_schedule.sh
+```
+
+## Monitoring
+
+The app and API send errors to Sentry only when `SENTRY_DSN` is set. No Sentry project is configured here. The API writes one JSON log line per request with method, path, status, and duration. It does not log Authorization headers or bodies.
+
+## Admin
+
+An account with `users/{uid}.admin == true` can open `/admin` and read users, usage, and failed jobs. Set that flag with the Admin SDK or `server/seed_templates.py` and `REEL_ADMIN_EMAIL`. Users cannot grant themselves admin.

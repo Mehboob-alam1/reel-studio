@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../auth/auth_repository.dart';
+import '../templates/template_store.dart';
 import 'project_store.dart';
 
 class DashboardPage extends StatefulWidget {
@@ -14,7 +15,17 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   final auth = AuthRepository();
   final store = ProjectStore();
+  final templates = TemplateStore();
+  bool admin = false;
   String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    templates.isAdmin().then((value) {
+      if (mounted) setState(() => admin = value);
+    });
+  }
 
   Future<void> _create() async {
     try {
@@ -66,6 +77,11 @@ class _DashboardPageState extends State<DashboardPage> {
             onPressed: () => context.go('/billing'),
             child: const Text('Plans'),
           ),
+          if (admin)
+            TextButton(
+              onPressed: () => context.go('/admin'),
+              child: const Text('Admin'),
+            ),
           TextButton(
             onPressed: () => auth.signOut(),
             child: const Text('Sign out'),

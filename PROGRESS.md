@@ -60,9 +60,20 @@
 - Failed or cancelled renders refund a credit charge when limits are set. Limits are not set yet, so no charge is made.
 - On iOS and Android the upgrade button does not open Paddle. Store in-app purchase is not configured in this build.
 
+### Phase 5 — launch
+- Error monitoring stays off until `SENTRY_DSN` is set. The Flutter app and the API do not send default personal information.
+- The API writes one JSON log line per request with method, path, status, and duration. It does not log Authorization headers or bodies.
+- Firestore backup schedule commands are documented. No schedule was created because `reel-studio-92d42` is still on Spark, and backups need Blaze.
+- An admin account can open Admin and see users, usage, and failed jobs. Other signed-in users cannot.
+- Privacy and terms drafts are in `docs/` and in the app. They are labeled for a lawyer to review.
+- Signed-out visitors see a landing page with Sign in, Privacy, and Terms.
+- CI runs Flutter analyze, Flutter tests, a web build, and server tests. This repo has no remote, so the workflow has not run.
+- `DEPLOY.md` covers Firebase Hosting, the Railway API, the missing worker, Google Play, and the App Store. Hosting, Railway, and the stores were not deployed from here.
+- Android startup now reuses an existing Firebase app instead of failing when the native SDK has already initialized it.
+
 ## Left
 
-- Phase 5: launch, monitoring, CI, store guides
+- Nothing after Phase 5.
 
 ## Known problems
 
@@ -87,3 +98,7 @@
 - Paddle checkout and the billing portal were not run live because no Paddle keys are set.
 - Store in-app purchase is not configured. RevenueCat keys and store products are missing, and iOS cannot be built on this machine.
 - The Phase 4 browser check signed in, opened Plans, saw unset credit limits, and saw the missing Paddle key messages for upgrade and the billing portal.
+- The Phase 5 browser check opened the landing page, the privacy draft, and the terms draft, then signed in as an emulator admin and saw users, usage, and a failed job.
+- No Sentry DSN is set, so crash reports are not being sent.
+- A debug APK built earlier missed the image picker provider class after a failed Gradle retry. The rebuilt APK includes that class, and the connected phone opened the sign-in screen.
+- Live admin lists need the Admin service account on the API. That account is still not configured.

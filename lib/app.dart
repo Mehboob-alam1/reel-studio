@@ -10,6 +10,9 @@ import 'features/auth/sign_in_page.dart';
 import 'features/billing/billing_page.dart';
 import 'features/create/create_page.dart';
 import 'features/editor/presentation/editor_page.dart';
+import 'features/launch/landing_page.dart';
+import 'features/launch/legal_page.dart';
+import 'features/ops/ops_admin_page.dart';
 import 'features/projects/dashboard_page.dart';
 import 'features/templates/admin_page.dart';
 import 'features/templates/gallery_page.dart';
@@ -44,9 +47,13 @@ final routerProvider = Provider<GoRouter>((ref) {
     refreshListenable: refresh,
     redirect: (context, state) {
       final signedIn = auth.currentUser != null;
-      final signingIn = state.matchedLocation == '/sign-in';
-      if (!signedIn && !signingIn) return '/sign-in';
-      if (signedIn && signingIn) return '/';
+      final location = state.matchedLocation;
+      final public = location == '/' ||
+          location == '/sign-in' ||
+          location == '/privacy' ||
+          location == '/terms';
+      if (!signedIn && !public) return '/';
+      if (signedIn && location == '/sign-in') return '/';
       return null;
     },
     routes: [
@@ -56,7 +63,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/',
-        builder: (context, state) => const DashboardPage(),
+        builder: (context, state) => auth.currentUser == null
+            ? const LandingPage()
+            : const DashboardPage(),
+      ),
+      GoRoute(
+        path: '/privacy',
+        builder: (context, state) => const LegalPage(
+          title: 'Privacy draft',
+          body: privacyDraft,
+        ),
+      ),
+      GoRoute(
+        path: '/terms',
+        builder: (context, state) => const LegalPage(
+          title: 'Terms draft',
+          body: termsDraft,
+        ),
+      ),
+      GoRoute(
+        path: '/admin',
+        builder: (context, state) => const OpsAdminPage(),
       ),
       GoRoute(
         path: '/create',

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -28,6 +30,14 @@ from .create_flow import (
     usage_for,
 )
 from .limits import check_rate_limit, read_and_validate_uploads
+from .ops import (
+    access_log,
+    init_monitoring,
+    list_failed_jobs,
+    list_usage,
+    list_users,
+    require_admin,
+)
 from .render import OUT, cancel_job, get_job, job_file, render_sync, start_job
 from .templates import (
     consistency_prompt,
@@ -37,7 +47,11 @@ from .templates import (
     sample_path,
 )
 
+logging.basicConfig(level=logging.INFO)
+init_monitoring()
+
 app = FastAPI(title="Reel Studio")
+app.middleware("http")(access_log)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,7 +65,27 @@ start_cleanup_loop(OUT)
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    import os
+
+    return {
+        "status": "ok",
+        "monitoring": "sentry" if os.getenv("SENTRY_DSN", "").strip() else "off",
+    }
+
+
+@app.get("/admin/users")
+def admin_users(_: str = Depends(require_admin)):
+    return list_users()
+
+
+@app.get("/admin/usage")
+def admin_usage(_: str = Depends(require_admin)):
+    return list_usage()
+
+
+@app.get("/admin/jobs")
+def admin_jobs(_: str = Depends(require_admin)):
+    return list_failed_jobs()
 
 
 @app.post("/render")

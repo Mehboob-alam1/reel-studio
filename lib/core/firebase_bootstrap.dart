@@ -71,18 +71,38 @@ FirebaseOptions productionFirebaseOptions() {
 
 bool _emulatorsConnected = false;
 
+Future<void> _initializeFirebase(FirebaseOptions options) async {
+  if (Firebase.apps.isNotEmpty) {
+    final current = Firebase.app();
+    if (current.options.projectId == options.projectId &&
+        current.options.appId == options.appId) {
+      return;
+    }
+    await current.delete();
+  }
+  try {
+    await Firebase.initializeApp(options: options);
+  } on FirebaseException catch (error) {
+    if (error.code != 'duplicate-app') rethrow;
+    // Android auto-inits the default app from google-services.json before Dart runs.
+    final current = Firebase.app();
+    if (current.options.projectId == options.projectId &&
+        current.options.appId == options.appId) {
+      return;
+    }
+    await current.delete();
+    await Firebase.initializeApp(options: options);
+  }
+}
+
 Future<void> bootstrapFirebase() async {
   if (useFirebaseEmulator) {
     // Reconnect Auth to the emulator before a persisted user is restored.
     FirebaseAuthPlatform.persistWebEmulatorOrigin = true;
   }
-  if (Firebase.apps.isEmpty) {
-    await Firebase.initializeApp(
-      options: useFirebaseEmulator
-          ? demoFirebaseOptions()
-          : productionFirebaseOptions(),
-    );
-  }
+  await _initializeFirebase(
+    useFirebaseEmulator ? demoFirebaseOptions() : productionFirebaseOptions(),
+  );
   if (!useFirebaseEmulator || _emulatorsConnected) return;
   final host = emulatorHost();
   FirebaseFirestore.instance.settings = const Settings(

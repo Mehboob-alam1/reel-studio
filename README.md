@@ -111,6 +111,12 @@ The API process needs `FIRESTORE_EMULATOR_HOST=127.0.0.1:8081` so `GET /template
 
 Web checkout uses Paddle when `PADDLE_CLIENT_TOKEN` and `PADDLE_PRICE_ID` are set. The billing portal needs `PADDLE_API_KEY`. Paddle webhooks must include a valid `Paddle-Signature`. On iOS and Android, paid plans must use store in-app purchase. The RevenueCat webhook is ready, but store products and keys are not configured here, and iOS cannot be built on this machine.
 
+## Launch
+
+Signed-out visitors see a landing page with links to the privacy and terms drafts in `docs/`. Those drafts are for a lawyer to review. They are not published policies.
+
+An admin account can open **Admin** to see users, usage, and failed jobs from the API. Error monitoring stays off until `SENTRY_DSN` is set. Deploy steps are in `DEPLOY.md`. CI is in `.github/workflows/ci.yml` and will not run until this repo has a remote.
+
 ## Tests
 
 ```bash

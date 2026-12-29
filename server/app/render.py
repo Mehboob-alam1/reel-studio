@@ -64,6 +64,50 @@ def get_job(job_id: str, uid: str | None = None) -> dict:
         return _public_job(_owned_job(job_id, uid))
 
 
+def list_jobs(*, status: str | None = None) -> list[dict]:
+    with _lock:
+        items = []
+        for job in _jobs.values():
+            if status and job.get("status") != status:
+                continue
+            items.append(
+                {
+                    "id": job["id"],
+                    "status": job["status"],
+                    "progress": job["progress"],
+                    "error": job.get("error"),
+                    "ownerId": job.get("owner"),
+                }
+            )
+    return items
+
+
+def record_job_summary(job_id: str, *, status: str, error: str | None, owner: str | None) -> None:
+    import os
+
+    if not (
+        os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    ):
+        return
+    if not os.getenv("FIREBASE_PROJECT_ID"):
+        return
+    try:
+        from .create_flow import ensure_firebase_app
+        from firebase_admin import firestore
+
+        ensure_firebase_app()
+        firestore.client().collection("jobs").document(job_id).set(
+            {
+                "ownerId": owner,
+                "status": status,
+                "error": error,
+            },
+            merge=True,
+        )
+    except Exception:
+        return
+
+
 def cancel_job(job_id: str, uid: str | None = None) -> dict:
     with _lock:
         job = _owned_job(job_id, uid)
@@ -157,6 +201,14 @@ def _run_job(job_id: str, project: Project, blobs: list[tuple[str, bytes]]) -> N
             _set_job(job_id, status="cancelled")
         else:
             _set_job(job_id, status="failed", error=str(error))
+            with _lock:
+                owner = _jobs[job_id].get("owner")
+            record_job_summary(
+                job_id,
+                status="failed",
+                error=str(error),
+                owner=owner,
+            )
         from .billing import refund_job
 
         refund_job(job_id)

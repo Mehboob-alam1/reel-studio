@@ -285,6 +285,53 @@ def test_templates_are_admin_writes_and_enabled_reads():
     db.collection("users").document(admin_uid).delete()
 
 
+def test_admin_can_read_other_users_and_usage():
+    import firebase_admin
+    from firebase_admin import firestore
+
+    suffix = uuid.uuid4().hex[:8]
+    owner_uid, owner_token = _signup(f"ops-owner-{suffix}@example.com")
+    admin_uid, admin_token = _signup(f"ops-admin-{suffix}@example.com")
+    _, other_token = _signup(f"ops-other-{suffix}@example.com")
+    if not firebase_admin._apps:
+        from app.create_flow import _emulator_credential
+
+        firebase_admin.initialize_app(
+            _emulator_credential(),
+            {"projectId": PROJECT},
+        )
+    db = firestore.client()
+    db.collection("users").document(owner_uid).set(
+        {"email": f"ops-owner-{suffix}@example.com", "admin": False}
+    )
+    db.collection("users").document(admin_uid).set(
+        {"email": f"ops-admin-{suffix}@example.com", "admin": True}
+    )
+    usage_id = f"usage-{suffix}"
+    db.collection("usage").document(usage_id).set(
+        {"ownerId": owner_uid, "action": "render"}
+    )
+    user_url = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/users/{owner_uid}"
+    )
+    usage_url = (
+        f"http://{FIRESTORE}/v1/projects/{PROJECT}/databases/(default)/documents/usage/{usage_id}"
+    )
+    status, _ = _request(user_url, headers={"Authorization": f"Bearer {admin_token}"})
+    assert status == 200
+    status, _ = _request(usage_url, headers={"Authorization": f"Bearer {admin_token}"})
+    assert status == 200
+    status, _ = _request(user_url, headers={"Authorization": f"Bearer {other_token}"})
+    assert status == 403
+    status, _ = _request(usage_url, headers={"Authorization": f"Bearer {other_token}"})
+    assert status == 403
+    status, _ = _request(user_url, headers={"Authorization": f"Bearer {owner_token}"})
+    assert status == 200
+    db.collection("usage").document(usage_id).delete()
+    db.collection("users").document(owner_uid).delete()
+    db.collection("users").document(admin_uid).delete()
+
+
 def test_billing_docs_are_server_written_and_owner_read():
     import firebase_admin
     from firebase_admin import firestore

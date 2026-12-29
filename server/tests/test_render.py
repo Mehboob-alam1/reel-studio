@@ -50,7 +50,9 @@ def probe(path: Path) -> dict:
 
 
 def test_health():
-    assert client.get("/health").json() == {"status": "ok"}
+    body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert body["monitoring"] == "off"
 
 
 def test_rejects_bad_project():
