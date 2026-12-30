@@ -115,7 +115,7 @@ Web checkout uses Paddle when `PADDLE_CLIENT_TOKEN` and `PADDLE_PRICE_ID` are se
 
 Signed-out visitors see a landing page with links to the privacy and terms drafts in `docs/`. Those drafts are for a lawyer to review. They are not published policies.
 
-An admin account can open **Admin** to see users, usage, and failed jobs from the API. Error monitoring stays off until `SENTRY_DSN` is set. Deploy steps are in `DEPLOY.md`. CI is in `.github/workflows/ci.yml` and will not run until this repo has a remote.
+An admin account can open **Admin** to see users, usage, and failed jobs from the API. Error monitoring stays off until `SENTRY_DSN` is set. Deploy steps are in `DEPLOY.md`. The GitHub repo is `https://github.com/Mehboob-alam1/reel-studio`. Railway can deploy the API from the root `Dockerfile`.
 
 ## Tests
 

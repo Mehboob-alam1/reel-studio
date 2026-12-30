@@ -15,7 +15,11 @@ This has not been deployed. The live project is `reel-studio-92d42`.
 
 ## API — Railway
 
-Create a Railway service from the `server` directory. Railway looks for `Dockerfile`. The container listens on `0.0.0.0` and on Railway's `PORT` variable.
+The GitHub repo is `https://github.com/Mehboob-alam1/reel-studio`. Railway looks for a `Dockerfile` at the repo root. That file builds the API from `server/` and listens on `0.0.0.0` and Railway's `PORT` variable.
+
+1. In Railway, create a project from the GitHub repo `Mehboob-alam1/reel-studio`.
+2. Leave the root directory as `/`. Do not point the service at the Flutter app.
+3. After the first deploy, generate a public domain and open `/health`.
 
 Set these on the service, not in git:
 
