@@ -40,8 +40,10 @@ DEFAULT_PLANS = {
 
 
 def _use_firestore() -> bool:
+    from .create_flow import service_account_configured
+
     return bool(
-        os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        os.getenv("FIRESTORE_EMULATOR_HOST") or service_account_configured()
     ) and bool(os.getenv("FIREBASE_PROJECT_ID"))
 
 

@@ -85,8 +85,10 @@ def list_jobs(*, status: str | None = None) -> list[dict]:
 def record_job_summary(job_id: str, *, status: str, error: str | None, owner: str | None) -> None:
     import os
 
+    from .create_flow import service_account_configured
+
     if not (
-        os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        os.getenv("FIRESTORE_EMULATOR_HOST") or service_account_configured()
     ):
         return
     if not os.getenv("FIREBASE_PROJECT_ID"):

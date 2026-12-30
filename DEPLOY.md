@@ -25,13 +25,13 @@ Set these on the service, not in git:
 
 - `REEL_AUTH_REQUIRED=1`
 - `FIREBASE_PROJECT_ID=reel-studio-92d42`
-- `GOOGLE_APPLICATION_CREDENTIALS` pointing at the Admin service account JSON stored as a Railway secret
+- `FIREBASE_SERVICE_ACCOUNT_JSON` set to the full Admin service account JSON. Paste the file contents into the Railway variable. Do not commit the JSON.
 - `SENTRY_DSN` only if you have a Sentry project
 - Paddle, RevenueCat, and OpenAI keys only when those services are actually configured
 
 Generate a public domain, then point the Flutter `API` dart-define at that HTTPS URL.
 
-The Admin service account has not been created in this repo. Live ID-token checks will fail until that secret is set.
+Live ID-token checks need `FIREBASE_SERVICE_ACCOUNT_JSON` on the Railway service. Keep that JSON out of git and out of the Flutter app.
 
 ## Worker
 

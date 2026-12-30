@@ -9,7 +9,13 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException
 
-from .create_flow import _openai_client, log_usage, moderate, openai_configured
+from .create_flow import (
+    _openai_client,
+    log_usage,
+    moderate,
+    openai_configured,
+    service_account_configured,
+)
 
 SAMPLE_DIR = Path(__file__).resolve().parents[1] / "samples"
 # New integrations: GPT-Image-2.6 Flare for fast generation.
@@ -323,7 +329,7 @@ def sample_path(template_id: str) -> Path:
 
 def _firestore():
     if not (
-        os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        os.getenv("FIRESTORE_EMULATOR_HOST") or service_account_configured()
     ):
         raise HTTPException(
             503,

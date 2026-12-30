@@ -10,6 +10,7 @@ import time
 from fastapi import Depends, HTTPException, Request
 
 from .auth import auth_required, current_user
+from .create_flow import service_account_configured
 
 log = logging.getLogger("reel")
 
@@ -76,7 +77,7 @@ def require_admin(uid: str = Depends(current_user)) -> str:
 
 def _firestore_ready() -> bool:
     return bool(
-        (os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS"))
+        (os.getenv("FIRESTORE_EMULATOR_HOST") or service_account_configured())
         and os.getenv("FIREBASE_PROJECT_ID")
     )
 

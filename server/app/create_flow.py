@@ -651,7 +651,7 @@ def log_render(uid: str, *, seconds: float, resolution: str, ratio: str) -> None
 
 def _try_firestore(record: dict) -> None:
     if not (
-        os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        os.getenv("FIRESTORE_EMULATOR_HOST") or service_account_configured()
     ):
         return
     if not os.getenv("FIREBASE_PROJECT_ID"):
@@ -695,6 +695,28 @@ def _emulator_credential():
     return _Credential()
 
 
+def service_account_configured() -> bool:
+    return bool(
+        os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    )
+
+
+def _service_account_credential():
+    """Load a service account from Railway JSON or from a local key file."""
+    from firebase_admin import credentials
+
+    raw = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    path_or_json = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    if not raw and path_or_json.startswith("{"):
+        raw = path_or_json
+    if raw:
+        return credentials.Certificate(json.loads(raw))
+    if path_or_json:
+        return credentials.Certificate(path_or_json)
+    return None
+
+
 def ensure_firebase_app() -> None:
     """Start the Admin SDK once, using emulator credentials when no service account is set."""
     import firebase_admin
@@ -705,14 +727,12 @@ def ensure_firebase_app() -> None:
     if not project_id:
         raise RuntimeError("FIREBASE_PROJECT_ID is required")
     options = {"projectId": project_id}
-    cred_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+    credential = _service_account_credential()
     emulator = os.getenv("FIRESTORE_EMULATOR_HOST") or os.getenv(
         "FIREBASE_AUTH_EMULATOR_HOST"
     )
-    if cred_path:
-        from firebase_admin import credentials
-
-        firebase_admin.initialize_app(credentials.Certificate(cred_path), options)
+    if credential is not None:
+        firebase_admin.initialize_app(credential, options)
     elif emulator:
         firebase_admin.initialize_app(_emulator_credential(), options)
     else:
